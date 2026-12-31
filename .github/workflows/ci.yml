@@ -1,0 +1,53 @@
+# Continuous integration: unit tests and a debug APK for every push.
+#
+# This workflow does NOT publish releases. Release APKs are signed with a private key that is
+# not stored on GitHub, and uploaded to the Releases page separately.
+name: Android CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+    types: [opened, synchronize, reopened]
+  # Allows starting a build by hand from the "Actions" tab.
+  workflow_dispatch:
+
+# Read access is enough: the workflow only builds and tests.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: gradle
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: RPGM-Player-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

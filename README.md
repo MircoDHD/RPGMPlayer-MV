@@ -4,6 +4,9 @@
 **RPG Maker MV**. It runs the PC (Windows/NW.js) version of a game straight from a folder
 on your phone, with controller support, on-screen controls and PC-compatible saves.
 
+[![Android CI](https://github.com/MircoDHD/RPGMPlayer-MV/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MircoDHD/RPGMPlayer-MV/actions/workflows/ci.yml)
+[![Lint](https://github.com/MircoDHD/RPGMPlayer-MV/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/MircoDHD/RPGMPlayer-MV/actions/workflows/lint.yml)
+
 > [!WARNING]
 > **Use at your own risk.** This is a hobby project, provided as is, without any
 > warranty (see the [license](LICENSE)). Back up your save files before trying it.
@@ -105,7 +108,8 @@ phone, and the other way round.
 | Display & performance | 0.4 | Renderer choice and modular performance HUD (0.4.0); 30/60/unlimited fps with correct play time (0.4.1); scaling and picture filters (0.4.4) | Done |
 | Compatibility | 0.5 | Robust file names and JSON, error handling, plain mod files in encrypted games, fonts for games and the app, app language, patch profiles and game patches, stand-ins for PC-only plugins (0.5.0) | Done |
 | Saves & mods | 0.6 | Auto saves with export and import, overview of the game's save slots, game patch guide (0.6.0); switchable mods next to the game with order, conflicts, scripts and a guide (0.6.1) | Done |
-| Release | – | CI builds, F-Droid / IzzyOnDroid | Planned |
+| CI | – | Unit tests, lint and a debug APK for every push | Done |
+| Store release | – | F-Droid | Planned |
 | Later | – | RPG Maker MZ support, optional Linux launcher | Ideas |
 
 Changes per version: [CHANGELOG.md](CHANGELOG.md) and the [Releases page](../../releases).
