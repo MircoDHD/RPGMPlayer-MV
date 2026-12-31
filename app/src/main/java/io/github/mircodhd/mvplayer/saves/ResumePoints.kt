@@ -4,9 +4,13 @@
 package io.github.mircodhd.mvplayer.saves
 
 import io.github.mircodhd.mvplayer.debug.DebugLog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mircodhd.mvplayer.storage.SyncedOutputStream
+import io.github.mircodhd.mvplayer.storage.readAtMost
 import io.github.mircodhd.mvplayer.storage.writeSynced
 import java.io.File
 import java.io.FileOutputStream
@@ -20,7 +24,7 @@ import java.util.UUID
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-/** One app save ("Stand"): MV save data plus what the list shows. */
+/** One app save: MV save data plus what the list shows. */
 data class ResumePoint(
     val id: String,
     /** Kept points are never replaced by new automatic ones. */
@@ -57,9 +61,19 @@ class ResumePoints(filesDir: File, gameId: String) {
 
     /** Stores a new automatic point and drops the oldest automatic ones beyond [MAX_AUTO]. */
     @Synchronized
-    fun add(json: String, thumbnail: ByteArray?, playtime: String, location: String, mods: List<String> = emptyList()): ResumePoint? = try {
-        dir.mkdirs()
+    fun add(json: String, thumbnail: ByteArray?, playtime: String, location: String, mods: List<String> = emptyList()): ResumePoint? {
         val id = UUID.randomUUID().toString()
+        return try {
+            store(id, json, thumbnail, playtime, location, mods)
+        } catch (e: IOException) {
+            DebugLog.e(TAG, "Could not store an app save", e)
+            deleteFiles(id) // half-written files are in no list and would stay forever
+            null
+        }
+    }
+
+    private fun store(id: String, json: String, thumbnail: ByteArray?, playtime: String, location: String, mods: List<String>): ResumePoint {
+        dir.mkdirs()
         val data = File(dir, "$id.json.gz")
         // Synced: app saves exist for the case that the device goes off suddenly.
         GZIPOutputStream(SyncedOutputStream(FileOutputStream(data)).buffered()).use { it.write(json.toByteArray()) }
@@ -69,14 +83,12 @@ class ResumePoints(filesDir: File, gameId: String) {
         val points = load() + point
         val autos = points.filter { !it.kept }.sortedByDescending { it.createdAt }
         val dropped = autos.drop(MAX_AUTO)
-        dropped.forEach(::deleteFiles)
-        save(points - dropped.toSet())
+        // The older ones go only once the new one is listed.
+        if (!save(points - dropped.toSet())) throw IOException("the list could not be written")
+        dropped.forEach { deleteFiles(it.id) }
         DebugLog.i(TAG, "Saved app save $id at $location ($playtime, ${point.sizeBytes / 1024} KiB)" +
             if (dropped.isEmpty()) "" else ", removed ${dropped.size} older")
-        point
-    } catch (e: IOException) {
-        DebugLog.e(TAG, "Could not store an app save", e)
-        null
+        return point
     }
 
     /** Keeps or releases a point; keeping fails when [MAX_KEPT] are kept already. */
@@ -87,7 +99,7 @@ class ResumePoints(filesDir: File, gameId: String) {
         val updated = points.map { if (it.id == id) it.copy(kept = kept) else it }
         // A released point is automatic again and may push the oldest automatic one out.
         val dropped = updated.filter { !it.kept }.sortedByDescending { it.createdAt }.drop(MAX_AUTO)
-        dropped.forEach(::deleteFiles)
+        dropped.forEach { deleteFiles(it.id) }
         save(updated - dropped.toSet())
         DebugLog.i(TAG, (if (kept) "Kept" else "Released") + " app save $id")
         return true
@@ -96,13 +108,14 @@ class ResumePoints(filesDir: File, gameId: String) {
     @Synchronized
     fun delete(id: String) {
         val points = load()
-        points.filter { it.id == id }.forEach(::deleteFiles)
+        points.filter { it.id == id }.forEach { deleteFiles(it.id) }
         save(points.filterNot { it.id == id })
         DebugLog.i(TAG, "Deleted app save $id")
     }
 
     @Synchronized
-    fun read(id: String): String? = runCatching {
+    fun read(id: String): String? = if (!ID.matches(id)) null else runCatching {
+        // The id comes from game code; only a point's own name may reach the file system.
         GZIPInputStream(File(dir, "$id.json.gz").inputStream().buffered()).use { it.readBytes().toString(Charsets.UTF_8) }
     }.getOrNull()
 
@@ -143,8 +156,12 @@ class ResumePoints(filesDir: File, gameId: String) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name.substringAfterLast('/')
                 when {
-                    name == MANIFEST -> manifest = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
-                    IMPORTED.matches(name) -> staged[name] = zip.readBytes()
+                    name == MANIFEST -> manifest = JSONObject(zip.readEntry(name).toString(Charsets.UTF_8))
+                    IMPORTED.matches(name) -> {
+                        // Only files of our own exports; a damaged or foreign zip must not fill the memory.
+                        if (staged.size >= MAX_IMPORTED_FILES) throw IOException("too many files in the zip")
+                        staged[name] = zip.readEntry(name)
+                    }
                 }
             }
         }
@@ -166,7 +183,7 @@ class ResumePoints(filesDir: File, gameId: String) {
             if (p.kept && keptRoom > 0) p.also { keptRoom-- } else p.copy(kept = false)
         }
         val dropped = merged.filter { !it.kept }.sortedByDescending { it.createdAt }.drop(MAX_AUTO)
-        dropped.forEach(::deleteFiles)
+        dropped.forEach { deleteFiles(it.id) }
         save(merged - dropped.toSet())
         val added = incoming.count { p -> dropped.none { it.id == p.id } }
         DebugLog.i(TAG, "Imported $added app saves (${incoming.size - added} older ones did not fit)")
@@ -177,11 +194,12 @@ class ResumePoints(filesDir: File, gameId: String) {
     @Synchronized
     fun clear() {
         dir.deleteRecursively()
+        changes.update { it + 1 }
     }
 
-    private fun deleteFiles(point: ResumePoint) {
-        File(dir, "${point.id}.json.gz").delete()
-        File(dir, "${point.id}.webp").delete()
+    private fun deleteFiles(id: String) {
+        File(dir, "$id.json.gz").delete()
+        File(dir, "$id.webp").delete()
     }
 
     private fun load(): List<ResumePoint> {
@@ -212,19 +230,28 @@ class ResumePoints(filesDir: File, gameId: String) {
         }
     }
 
-    private fun save(points: List<ResumePoint>) {
+    /** True when the list is on the disk. */
+    private fun save(points: List<ResumePoint>): Boolean {
         val array = toJson(points)
-        try {
+        return try {
             dir.mkdirs()
             val tmp = File(dir, "points.json.tmp")
             tmp.writeSynced(array.toString(1).toByteArray())
             if (!tmp.renameTo(indexFile)) throw IOException("rename failed")
+            changes.update { it + 1 }
+            true
         } catch (e: IOException) {
             DebugLog.e(TAG, "Could not write $indexFile", e)
+            false
         }
     }
 
     companion object {
+        private val changes = MutableStateFlow(0)
+
+        /** Counts changes to the app saves of any game, so an open list can read them again. */
+        val revision: StateFlow<Int> = changes
+
         /** Mod ids from the JSON array text the game script sends; empty when missing or broken. */
         fun parseMods(json: String?): List<String> = runCatching {
             JSONArray(json).let { a -> (0 until a.length()).map { a.getString(it) }.filter { it.isNotEmpty() } }
@@ -235,6 +262,12 @@ class ResumePoints(filesDir: File, gameId: String) {
         const val INTERVAL_MINUTES = 15
         private const val TAG = "AppSaves"
         private const val MANIFEST = "autosaves.json"
+        private const val MAX_IMPORTED_FILES = 64
+        private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+
+        private fun ZipInputStream.readEntry(name: String): ByteArray =
+            readAtMost(MAX_ENTRY_BYTES) ?: throw IOException("$name is larger than ${MAX_ENTRY_BYTES / 1024 / 1024} MiB")
+
         private val ID = Regex("""[0-9a-f-]{36}""")
         private val IMPORTED = Regex("""[0-9a-f-]{36}\.(json\.gz|webp)""")
     }

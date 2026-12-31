@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: stand-ins for NW.js and Node.js. Runs after rpg_*.js, before plugins.
- * Patch version: 1
+ * Patch version: 2
  *
  * Plugins written for the PC version call require('nw.gui'), require('fs'), require('path')
  * or read `process`, sometimes without checking Utils.isNwjs(). In a browser that throws
@@ -161,10 +161,30 @@
         return typeof options === 'string' ? options : options && options.encoding;
     }
 
+    function isUtf8(encoding) {
+        return /^utf-?8$/i.test(encoding);
+    }
+
+    /** Bytes as text in one of Node's encodings. */
+    function decode(bytes, encoding) {
+        var name = String(encoding || 'utf8').toLowerCase();
+        if (name === 'hex') {
+            return Array.prototype.map.call(bytes, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+        }
+        if (name === 'base64' || name === 'binary' || name === 'latin1' || name === 'ascii') {
+            var text = '';
+            // In parts: a function call takes only so many arguments.
+            for (var i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+            return name === 'base64' ? btoa(text) : text;
+        }
+        if (name === 'ucs2' || name === 'ucs-2' || name === 'utf16le') name = 'utf-16le';
+        return new TextDecoder(isUtf8(name) ? 'utf-8' : name).decode(bytes);
+    }
+
     /** Node returns a Buffer without an encoding; a Uint8Array with Buffer's toString does. */
     function buffer(bytes) {
         bytes.toString = function (encoding) {
-            return new TextDecoder(encoding && encoding !== 'utf8' ? encoding : 'utf-8').decode(this);
+            return decode(this, encoding);
         };
         return bytes;
     }
@@ -173,13 +193,15 @@
         note('fs.readFileSync');
         var rel = gamePath(p);
         var encoding = encodingOf(options);
-        var xhr = rel === null ? null : request(encodePath(rel), !encoding);
+        var asText = isUtf8(encoding);
+        // '' is the game folder itself, which would load index.html.
+        var xhr = rel ? request(encodePath(rel), !asText) : null;
         if (!xhr) throw notFound(p, 'open');
-        if (encoding) return xhr.responseText;
+        if (asText) return xhr.responseText;
         var text = xhr.responseText;
         var bytes = new Uint8Array(text.length);
         for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff;
-        return buffer(bytes);
+        return encoding ? decode(bytes, encoding) : buffer(bytes);
     }
 
     function statSync(p) {

@@ -112,7 +112,9 @@ class FileIndex private constructor(
                             val name = child.name
                             val lowerName = name.lowercase()
                             if (child.isDirectory) {
-                                if (lowerName !in IGNORED_DIRS) next += child to "$prefix$name/"
+                                // Mods inside the web root are found and indexed on their own, only when switched on.
+                                val isMods = prefix.isEmpty() && lowerName == Mods.FOLDER
+                                if (lowerName !in IGNORED_DIRS && !isMods) next += child to "$prefix$name/"
                             } else if (lowerName !in IGNORED_FILES && !name.startsWith("._")) {
                                 val path = prefix + name
                                 exact[path] = child
@@ -130,15 +132,19 @@ class FileIndex private constructor(
 
         /**
          * Mods over the game: a path resolves to the first layer that has it (case-insensitive
-         * like [resolve]). The game's own index is the last layer.
+         * like [resolve]). The game's own index is the last layer. In an encrypted game
+         * ([plainReplacesEncrypted]) a mod's plain "x.png" also hides the "x.rpgmvp" below it;
+         * the request handler encrypts it for MV.
          */
-        fun layered(layers: List<FileIndex>): FileIndex {
+        fun layered(layers: List<FileIndex>, plainReplacesEncrypted: Boolean = false): FileIndex {
             if (layers.size == 1) return layers.single()
             val exact = HashMap<String, GameNode>(8192)
             val lower = HashMap<String, GameNode>(8192)
             for (layer in layers) {
+                val above = if (plainReplacesEncrypted) HashSet(lower.keys) else emptySet()
                 for ((path, node) in layer.exact) {
                     if (path.lowercase() in lower) continue
+                    if (above.isNotEmpty() && MvDecrypter.plainPath(path.lowercase())?.let { it in above } == true) continue
                     exact[path] = node
                     lower[path.lowercase()] = node
                 }

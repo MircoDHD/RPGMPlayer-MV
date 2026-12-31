@@ -12,9 +12,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.mircodhd.mvplayer.debug.DebugLog
+import io.github.mircodhd.mvplayer.library.GameLibrary
 import io.github.mircodhd.mvplayer.overlay.LayoutEditor
 import io.github.mircodhd.mvplayer.overlay.LayoutNames
 import io.github.mircodhd.mvplayer.overlay.LayoutRepository
+import io.github.mircodhd.mvplayer.overlay.LayoutSaver
 import io.github.mircodhd.mvplayer.settings.AppLanguage
 import io.github.mircodhd.mvplayer.settings.SettingsStore
 import io.github.mircodhd.mvplayer.ui.theme.MvPlayerTheme
@@ -59,14 +61,15 @@ class LayoutEditorActivity : ComponentActivity() {
                     scale = overlay.scale,
                     canSaveForGame = gameId != null,
                     onSave = { edited, forGame, asCopy ->
-                        val saved = repository.saveCustom(edited, LayoutNames.customName(this, layout), asCopy)
+                        val global = store.global()
+                        val ownCopy = asCopy || forGame && gameId != null &&
+                            LayoutSaver.sharedWithOthers(edited, global, store.others(gameId, GameLibrary.get(this).all().map { it.id }))
+                        val saved = repository.saveCustom(edited, LayoutNames.customName(this, layout), ownCopy)
                         if (forGame && gameId != null) {
-                            // Saved as shown, so it must not be mirrored again; null when that is the default.
-                            val mirror = if (store.global().overlay.mirror) false else null
-                            store.setGame(gameId, store.game(gameId).copy(overlayLayoutId = saved.id, overlayMirror = mirror))
+                            store.setGame(gameId, LayoutSaver.forGame(store.game(gameId), global, saved.id))
                         } else {
-                            val global = store.global()
-                            store.setGlobal(global.copy(overlay = global.overlay.copy(layoutId = saved.id, mirror = false)))
+                            store.setGlobal(LayoutSaver.forAll(global, saved.id))
+                            if (gameId != null) store.setGame(gameId, LayoutSaver.followAll(store.game(gameId)))
                         }
                         DebugLog.i("Layouts", "Layout ${saved.id} selected ${if (forGame) "for game $gameId" else "globally"}")
                         finish()

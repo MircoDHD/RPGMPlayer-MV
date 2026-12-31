@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: scaling and picture filters. Runs after rpg_*.js, before plugins.
- * Patch version: 1
+ * Patch version: 2
  *
  * config.picture = { scaling: 'fit' | 'integer' | 'stretch', scaler: 'smooth' | 'sharp' |
  * 'pixel', sharpen, scanlines (0..1, 0 = off), brightness, contrast, saturation (1 = as is) }.
@@ -190,6 +190,11 @@
         if (usePass !== !!pass) {
             if (usePass) startPass(); else stopPass();
         }
+        if (pass && (pass.texture.width !== Graphics._width || pass.texture.height !== Graphics._height)) {
+            // The game changed its resolution.
+            freePass();
+            startPass();
+        }
         var size = outputSize();
         if (pass) {
             // The canvas holds screen pixels; PIXI keeps its game-sized root target.
@@ -213,6 +218,13 @@
     function wrapRender(renderer) {
         if (renderer._mvPictureWrapped) return;
         renderer._mvPictureWrapped = true;
+        if (renderer.gl) {
+            // After PIXI's own listener. The GPU objects of the pass died with the old context.
+            renderer.view.addEventListener('webglcontextrestored', function () {
+                pass = null;
+                applyOutput();
+            });
+        }
         var render = renderer.render;
         renderer.render = function (displayObject, renderTexture) {
             // Only the frame for the screen goes through the pass; render textures (snapshots,
@@ -230,8 +242,10 @@
         try {
             var gl = renderer.gl;
             var shader = new PIXI.Shader(gl, VERTEX, FRAGMENT);
-            var quad = new PIXI.Quad(gl, renderer.state.attribState);
+            // First, or the quad's index buffer would be stored in the vertex array of whatever
+            // was drawn last, which then stays invisible.
             renderer.bindVao(null);
+            var quad = new PIXI.Quad(gl, renderer.state.attribState);
             quad.initVao(shader);
             var size = outputSize();
             pass = {
@@ -250,21 +264,35 @@
 
     function stopPass() {
         if (!pass) return;
+        freePass();
+        MvPlayer.log('i', 'Picture', 'Filter pass off: ' + describe());
+    }
+
+    /** Frees the GPU objects of the pass, each on its own: one failing must not keep the rest. */
+    function freePass() {
         var old = pass;
         pass = null;
-        try {
-            old.texture.destroy(true);
-            old.quad.vao.destroy();
-            old.shader.destroy();
-        } catch (e) {
-            // The context may be gone; nothing left to free then.
-        }
-        MvPlayer.log('i', 'Picture', 'Filter pass off: ' + describe());
+        if (!old) return;
+        [
+            function () { old.texture.destroy(true); },
+            function () { old.quad.vao.destroy(); },
+            // Not quad.destroy(): PIXI 4 hands its own wrappers to WebGL there and frees nothing.
+            function () { old.quad.vertexBuffer.destroy(); },
+            function () { old.quad.indexBuffer.destroy(); },
+            function () { old.shader.destroy(); },
+            function () { old.screen.destroy(); }
+        ].forEach(function (free) {
+            try {
+                free();
+            } catch (e) {
+                // The context may be gone; nothing left to free then.
+            }
+        });
     }
 
     function fail(e) {
         failed = true;
-        pass = null;
+        freePass();
         MvPlayer.log('e', 'Picture', 'Filter pass failed, showing the game unfiltered: ' + (e && e.stack || e));
         Graphics._updateAllElements();
     }

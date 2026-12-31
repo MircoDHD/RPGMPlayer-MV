@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -127,7 +128,7 @@ fun PatchGuideScreen(game: PatchGuideGame?, onBack: () -> Unit) {
                             if (game != null) {
                                 Paragraph(
                                     if (files == null) stringResource(R.string.patch_guide_folder_missing)
-                                    else stringResource(R.string.patch_guide_folder_found, files!!.size),
+                                    else files!!.size.let { pluralStringResource(R.plurals.patch_guide_folder_found, it, it) },
                                 )
                                 if (files == null) Button(onClick = { createFolder() }) { Text(stringResource(R.string.patch_guide_create)) }
                             } else {
@@ -244,8 +245,8 @@ private val TITLES = listOf(
 private val EXAMPLE = """
     // fast-text.js: shows messages at once
     (function () {
-        Window_Message.prototype.isFastForward = function () {
-            return true;
+        Window_Message.prototype.updateShowFast = function () {
+            this._showFast = true;
         };
     })();
 """.trimIndent()

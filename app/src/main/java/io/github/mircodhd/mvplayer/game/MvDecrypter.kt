@@ -17,6 +17,17 @@ object MvDecrypter {
     /** Plain counterparts of encrypted asset extensions. */
     val PLAIN_EXTENSIONS = ENCRYPTED_EXTENSIONS.entries.associate { (plain, encrypted) -> encrypted to plain }
 
+    /** "x.rpgmvp" as "x.png", "x.rpgmvo" as "x.ogg" and so on; null for any other file. */
+    fun plainPath(path: String): String? = swapExtension(path, PLAIN_EXTENSIONS)
+
+    /** "x.png" as "x.rpgmvp", "x.ogg" as "x.rpgmvo" and so on; null for any other file. */
+    fun encryptedPath(path: String): String? = swapExtension(path, ENCRYPTED_EXTENSIONS)
+
+    private fun swapExtension(path: String, extensions: Map<String, String>): String? {
+        val ext = path.substringAfterLast('.', "")
+        return extensions[ext.lowercase()]?.let { path.dropLast(ext.length) + it }
+    }
+
     /** Parses System.json's encryptionKey (32 hex digits). */
     fun parseKey(hex: String?): ByteArray? {
         if (hex == null || hex.length != 32) return null

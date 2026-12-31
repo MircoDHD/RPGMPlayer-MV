@@ -41,8 +41,8 @@ use patches you trust.
 
 ```js
 (function () {
-    Window_Message.prototype.isFastForward = function () {
-        return true;
+    Window_Message.prototype.updateShowFast = function () {
+        this._showFast = true;
     };
 })();
 ```

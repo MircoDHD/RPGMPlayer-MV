@@ -53,7 +53,7 @@ object Mods {
     private const val MOD_JSON = "mod.json"
     private val GAME_DIRS = setOf("data", "js", "img", "audio", "movies", "fonts")
     /** Folders next to www that belong to the PC version or the game itself. */
-    private val NOT_MODS = GAME_DIRS + setOf("www", "save", "icon", "locales", "swiftshader", "__macosx", UserPatches.FOLDER)
+    private val NOT_MODS = GAME_DIRS + setOf("www", "save", "icon", "locales", "swiftshader", "__macosx", UserPatches.FOLDER, FOLDER)
 
     fun find(root: GameNode, webRoot: GameNode): List<Mod> {
         val candidates = ArrayList<GameNode>()
@@ -82,7 +82,7 @@ object Mods {
         if (!isGame) return null
         val info = (children + contentChildren).firstOrNull { !it.isDirectory && it.name.equals(MOD_JSON, ignoreCase = true) }
             ?.let { runCatching { JSONObject(it.readText().removePrefix("\uFEFF")) }.getOrNull() }
-        fun text(key: String) = info?.optString(key)?.trim()?.takeIf { it.isNotEmpty() }
+        fun text(key: String) = info?.takeUnless { it.isNull(key) }?.optString(key)?.trim()?.takeIf { it.isNotEmpty() }
         val scripts = scripts(dir.name, info?.optJSONArray("scripts"), stripWww = www != null)
         return Mod(dir.name, text("name") ?: dir.name, text("version"), text("author"), text("description"), content, dir, scripts)
     }
@@ -122,13 +122,14 @@ object Mods {
      * Files that two or more of the active mods replace (case-insensitive like the file
      * index), with the mods top first: the first one is served. [layers] are the active mods
      * with their indexes, top first. A top-level mod.json is the mod's own file, not a game file.
+     * A plain and an encrypted version of an image or sound count as the same file.
      */
     fun conflicts(layers: List<Pair<Mod, FileIndex>>): List<ModConflict> {
         val owners = LinkedHashMap<String, MutableList<String>>()
         val names = HashMap<String, String>()
         for ((mod, index) in layers) {
             for (path in index.paths) {
-                val key = path.lowercase()
+                val key = path.lowercase().let { MvDecrypter.plainPath(it) ?: it }
                 if (key == MOD_JSON) continue
                 val list = owners.getOrPut(key) { ArrayList() }
                 if (mod.id !in list) list += mod.id
@@ -140,9 +141,11 @@ object Mods {
             .sortedBy { it.path.lowercase() }
     }
 
-    /** How many of the game's files the mod replaces. */
-    fun replacedCount(mod: FileIndex, game: FileIndex): Int =
-        mod.paths.count { !it.equals(MOD_JSON, ignoreCase = true) && game.resolve(it) != null }
+    /** How many of the game's files the mod replaces; a plain "x.png" also replaces the game's "x.rpgmvp". */
+    fun replacedCount(mod: FileIndex, game: FileIndex): Int = mod.paths.count { path ->
+        !path.equals(MOD_JSON, ignoreCase = true) &&
+            (game.resolve(path) != null || MvDecrypter.encryptedPath(path)?.let(game::resolve) != null)
+    }
 
     /** Deletes the mod's folder with everything in it; true on success. */
     fun remove(mod: Mod): Boolean {

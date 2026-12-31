@@ -36,6 +36,8 @@ plugins.js
 *.otf
 *.woff
 *.woff2
+# The app's own OFL fonts (see THIRD_PARTY.md) are part of the source.
+!app/src/main/assets/fonts/**/*.ttf
 games/
 test-games/
 
@@ -79,7 +81,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 
-# Local handover notes with personal details; never commit.
+# Local notes; never commit.
 docs/PROJECT_STATUS.md
-# AI working instructions with personal details; never commit.
 CLAUDE.md

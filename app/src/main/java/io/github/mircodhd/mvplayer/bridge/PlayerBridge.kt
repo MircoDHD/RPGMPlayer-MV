@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.util.Base64
 import io.github.mircodhd.mvplayer.debug.DebugLog
+import io.github.mircodhd.mvplayer.saves.LzString
 import io.github.mircodhd.mvplayer.saves.ResumePoints
 import io.github.mircodhd.mvplayer.storage.GameNode
 import java.io.IOException
@@ -40,8 +41,10 @@ class PlayerBridge(
     companion object {
         const val JS_NAME = "MvPlayerHost"
         private const val TAG = "Save"
-        private val SAFE_NAME = Regex("""[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,127}""")
+        /** A single file name that Windows allows too: no path separators, no leading dot. */
+        private val SAFE_NAME = Regex("""[^\\/:*?"<>|\x00-\x1F.][^\\/:*?"<>|\x00-\x1F]{0,127}""")
         private const val SAVE_DIR = "save"
+        private const val TMP = ".tmp"
     }
 
     private val lock = Any()
@@ -57,6 +60,24 @@ class PlayerBridge(
         listed = true
         saveDir = webRoot.children().firstOrNull { it.isDirectory && it.name.equals(SAVE_DIR, ignoreCase = true) }
         saveDir?.children()?.filterNot { it.isDirectory }?.forEach { files[it.name.lowercase()] = it }
+        recoverSaves()
+    }
+
+    /**
+     * [saveWrite] deletes the old file only after the new one is complete as "<name>.tmp". If
+     * the app ended before the rename, that file is the newest save: finish the rename.
+     * One that does not decompress was cut off while writing and stays as it is.
+     */
+    private fun recoverSaves() {
+        for ((key, tmp) in files.filterKeys { it.endsWith(TMP) && it.removeSuffix(TMP) !in files }) {
+            val name = tmp.name.dropLast(TMP.length)
+            if (!SAFE_NAME.matches(name)) continue
+            val complete = runCatching { !LzString.decompressFromBase64(tmp.readText()).isNullOrEmpty() }.getOrDefault(false)
+            val saved = (if (complete) tmp.renameTo(name) else null) ?: continue
+            files.remove(key)
+            files[name.lowercase()] = saved
+            DebugLog.w(TAG, "Recovered $name from an interrupted save")
+        }
     }
 
     /** Log sink for MvPlayer.log in the patches. [level] is one of v, d, i, w, e. */
@@ -100,25 +121,30 @@ class PlayerBridge(
         val start = SystemClock.elapsedRealtime()
         return synchronized(lock) {
             ensureListed()
+            val tmpName = "$name$TMP"
             try {
                 val dir = saveDir ?: webRoot.createDirectory(SAVE_DIR)?.also { saveDir = it }
                     ?: throw IOException("cannot create the save folder")
                 // Write a temp file first so a crash mid-write never destroys an existing save.
-                val tmpName = "$name.tmp"
                 files.remove(tmpName.lowercase())?.delete()
                 val tmp = dir.createFile(tmpName) ?: throw IOException("cannot create $tmpName")
+                // Known from here on: if anything below fails, the next attempt removes it first.
+                files[tmpName.lowercase()] = tmp
                 tmp.openOutput().use { it.write(data.toByteArray()) }
                 files.remove(name!!.lowercase())?.let { old ->
                     if (!old.delete()) throw IOException("cannot replace ${old.name}")
                 }
                 val saved = tmp.renameTo(name) ?: throw IOException("cannot rename $tmpName")
+                files.remove(tmpName.lowercase())
                 files[name.lowercase()] = saved
                 contents[name.lowercase()] = data
                 DebugLog.i(TAG, "wrote $name: ${data.length} chars in ${SystemClock.elapsedRealtime() - start} ms")
                 true
             } catch (e: Exception) {
-                // The disk may hold the old or no file now; read it again next time.
+                // The disk may hold the old, the new (as .tmp) or no file now; list it again next time.
                 contents.remove(name!!.lowercase())
+                listed = false
+                files.clear()
                 DebugLog.e(TAG, "Writing $name failed", e)
                 false
             }
@@ -141,6 +167,8 @@ class PlayerBridge(
             ensureListed()
             val key = name!!.lowercase()
             contents.remove(key)
+            // Also a leftover of an interrupted save, or the deleted save would come back from it.
+            files.remove(key + TMP)?.delete()
             files[key]?.let { node -> node.delete().also { if (it) files.remove(key) } } ?: true
         }.also { DebugLog.d(TAG, "remove $name: $it") }
     }

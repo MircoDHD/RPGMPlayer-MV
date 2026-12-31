@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: diagnostics. Runs after rpg_*.js, before plugins.
- * Patch version: 4
+ * Patch version: 5
  *
  * Logs engine events through MvPlayer.log into the host's session log. Hooks wrap the
  * vanilla functions, so plugins that alias them later still pass through here. Events
@@ -114,17 +114,20 @@
         };
     });
 
-    wrap(ResourceHandler, 'createLoader', function (original) {
-        return function (url) {
-            var loader = original.apply(this, arguments);
-            var attempt = 0;
-            return function () {
-                attempt++;
-                log('w', 'Load', 'Load failed, retry handler #' + attempt + ' for ' + url);
-                return loader.apply(this, arguments);
+    // Older MV versions have no ResourceHandler.
+    if (typeof ResourceHandler !== 'undefined') {
+        wrap(ResourceHandler, 'createLoader', function (original) {
+            return function (url) {
+                var loader = original.apply(this, arguments);
+                var attempt = 0;
+                return function () {
+                    attempt++;
+                    log('w', 'Load', 'Load failed, retry handler #' + attempt + ' for ' + url);
+                    return loader.apply(this, arguments);
+                };
             };
-        };
-    });
+        });
+    }
 
     wrap(Bitmap.prototype, '_onError', function (original) {
         return function () {
@@ -303,8 +306,7 @@
         // Keeps frame gaps for the 1 % low; the gaps themselves are not logged.
         var statsWindow = MvPlayer.perf.open(true);
         setInterval(function () {
-            var stats = MvPlayer.perf.read(statsWindow);
-            delete stats.gaps;
+            var stats = MvPlayer.perf.read(statsWindow, true);
             var env = MvPlayer.perf.environment();
             stats.scene = sceneName(SceneManager._scene);
             stats.map = typeof $gameMap !== 'undefined' && $gameMap ? $gameMap.mapId() : null;

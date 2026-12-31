@@ -49,6 +49,16 @@ class ResumePointsTest {
     }
 
     @Test
+    fun readOnlyAcceptsPointIds() {
+        val other = ResumePoints(temp.root, "game-2").addNamed("1")
+        val points = ResumePoints(temp.root, "game-1")
+        val own = points.addNamed("2")
+        assertEquals("data-2", points.read(own.id))
+        assertEquals(null, points.read("../game-2/${other.id}"))
+        assertEquals(null, points.read("../../x"))
+    }
+
+    @Test
     fun deleteAndClear() {
         val points = ResumePoints(temp.root, "game-1")
         val a = points.addNamed("1")
@@ -123,5 +133,27 @@ class ResumePointsTest {
         assertEquals(emptyList<String>(), ResumePoints.parseMods("[]"))
         assertEquals(emptyList<String>(), ResumePoints.parseMods(null))
         assertEquals(emptyList<String>(), ResumePoints.parseMods("not json"))
+    }
+
+    @Test
+    fun aFailedSaveLeavesNothingBehindAndKeepsTheOldOnes() {
+        val points = ResumePoints(temp.root, "game-1")
+        (1..3).forEach { points.addNamed(it.toString()) }
+        val dir = temp.root.resolve("resume/game-1")
+        // A folder in the place of the list's temp file: the list cannot be written.
+        val blocker = dir.resolve("points.json.tmp").apply { mkdirs() }
+        assertEquals(null, points.add("data", null, "", ""))
+        blocker.delete()
+        assertEquals(listOf("3", "2", "1"), points.list().map { it.location })
+        assertEquals(7, dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun changesAreCounted() {
+        val before = ResumePoints.revision.value
+        val points = ResumePoints(temp.root, "game-1")
+        points.addNamed("1")
+        points.clear()
+        assertEquals(before + 2, ResumePoints.revision.value)
     }
 }

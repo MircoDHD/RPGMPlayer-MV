@@ -37,6 +37,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -173,8 +177,11 @@ private fun PointCard(
     onKeep: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val image = remember(point.id) {
-        runCatching { BitmapFactory.decodeFile(thumbnail.path)?.asImageBitmap() }.getOrNull()
+    // Decoded off the main thread; the card shows without a picture until then.
+    val image by produceState<ImageBitmap?>(null, point.id) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(thumbnail.path)?.asImageBitmap() }.getOrNull()
+        }
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -187,8 +194,8 @@ private fun PointCard(
                     Modifier.size(width = 120.dp, height = 90.dp).clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
-                    if (image != null) {
-                        Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    image?.let { bitmap ->
+                        Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
                 }
                 Spacer(Modifier.width(12.dp))

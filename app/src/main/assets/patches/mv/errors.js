@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: error handling. Runs after rpg_*.js, before plugins.
- * Patch version: 1
+ * Patch version: 2
  *
  * MV stops on any uncaught error and shows it on a blurred screen. The host now gets every
  * such error (host.onGameError) and offers to continue; MvPlayer.errors.resume() hides the
@@ -30,6 +30,7 @@
     var skipped = {};
     // Whether a frame is already requested (the loop is alive); see ensureLoop.
     var frameRequested = false;
+    var stoppedAudio = null;
 
     function describe(e) {
         if (e instanceof Error) return { name: e.name, message: e.message, stack: e.stack || '' };
@@ -59,6 +60,28 @@
         if (skipped[url]) return;
         skipped[url] = true;
         MvPlayer.log('w', 'Errors', 'Skipping ' + kind + ' that failed to load: ' + url);
+    }
+
+    /** Notes the music before MV's error screen stops it, for resume(). */
+    function keepAudio() {
+        if (SceneManager._stopped) return; // a second error: the music is off already
+        try {
+            stoppedAudio = { bgm: AudioManager.saveBgm(), bgs: AudioManager.saveBgs() };
+        } catch (e) {
+            stoppedAudio = null;
+        }
+    }
+
+    function replayAudio() {
+        var audio = stoppedAudio;
+        stoppedAudio = null;
+        if (!audio) return;
+        try {
+            AudioManager.replayBgm(audio.bgm);
+            AudioManager.replayBgs(audio.bgs);
+        } catch (e) {
+            MvPlayer.log('w', 'Errors', 'Could not restart the music: ' + e);
+        }
     }
 
     /** Requests the next frame unless one is already pending, so the loop never runs twice. */
@@ -103,6 +126,7 @@
                 ensureLoop();
                 return;
             }
+            keepAudio();
             catchException.apply(this, arguments);
             notify(info, true);
         };
@@ -115,6 +139,7 @@
                 notify(info, false);
                 return;
             }
+            keepAudio();
             onError.apply(this, arguments);
             notify(info, true);
         };
@@ -125,9 +150,10 @@
             ResourceHandler.createLoader = function (url, retryMethod, resignMethod) {
                 var loader = createLoader.apply(this, arguments);
                 return function () {
-                    if (!continueMode) return loader.apply(this, arguments);
+                    // Without a way to go on (map data) only MV's retries and its Retry button help.
+                    if (!continueMode || !resignMethod) return loader.apply(this, arguments);
                     skip('file', url);
-                    if (resignMethod) resignMethod();
+                    resignMethod();
                 };
             };
         }
@@ -173,6 +199,7 @@
             if (MvPlayer.picture) MvPlayer.picture.configure(MvPlayer.picture.settings);
             recent = [];
             SceneManager._stopped = false;
+            replayAudio();
             ensureLoop();
         },
     };

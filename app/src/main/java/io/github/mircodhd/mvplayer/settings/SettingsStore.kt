@@ -26,6 +26,7 @@ class SettingsStore private constructor(private val context: Context) {
 
     @Synchronized
     fun setGlobal(settings: GlobalSettings) {
+        if (settings == global) return // sliders report every movement, also without a new value
         global = settings
         write(globalFile, SettingsJson.globalToJson(settings))
     }
@@ -41,6 +42,7 @@ class SettingsStore private constructor(private val context: Context) {
 
     @Synchronized
     fun setGame(gameId: String, settings: GameSettings) {
+        if (settings == game(gameId)) return
         games[gameId] = settings
         if (settings.isEmpty) gameFile(gameId).delete() else write(gameFile(gameId), SettingsJson.gameToJson(settings))
     }
@@ -50,6 +52,9 @@ class SettingsStore private constructor(private val context: Context) {
         games.remove(gameId)
         gameFile(gameId).delete()
     }
+
+    /** Settings of every game in [ids] except [gameId]. */
+    fun others(gameId: String?, ids: List<String>): List<GameSettings> = ids.filter { it != gameId }.map(::game)
 
     fun effective(gameId: String?): EffectiveSettings =
         SettingsResolver.resolve(global(), gameId?.let(::game) ?: GameSettings())

@@ -107,13 +107,22 @@ PlayerApp: DebugLog init, crash handler      assets/patches/*.js injected into i
   fallback (games made on Windows reference files with the wrong case). Skips
   `__MACOSX`, `.DS_Store` and `._*`.
 - Encrypted assets are served as-is; MV's own JavaScript decrypts them. Single-range
-  `Range` requests are answered with 206 (needed for `<video>`).
+  `Range` requests are answered with 206 (needed for `<video>`). The stream still begins
+  at byte 0: WebView reads the `Range` header itself and skips to the start of the range,
+  so a stream that already begins there would be skipped twice.
 - `index.html` is rewritten: `window.MvPlayerConfig = {...}` and the "before engine"
   patches go before the first `<script>`, the "before plugins" patches before the
   `js/plugins.js` tag. Patches are served from `/__mvplayer/<path>`.
 - Decrypted twin fallback: if `x.png/.ogg/.m4a` is requested but only the encrypted
   `x.rpgmvp/.rpgmvo/.rpgmvm` exists, the host decrypts it (`game/MvDecrypter.kt`: check
   the 16-byte `RPGMV` header, drop it, XOR the first 16 bytes with the System.json key).
+- Encrypted twin fallback, the other way round: a plain `x.png` for a requested `x.rpgmvp`
+  is encrypted on the fly. In an encrypted game a mod's plain file also hides the
+  encrypted file of the layers below it.
+- Active mods lie over the game's index (`FileIndex.layered`, the top mod wins).
+- `data/*.json` is repaired if strict JSON would reject it (`web/JsonRepair.kt`).
+- Also under `/__mvplayer/`: `font/<id>` for the font override and `fs/stat|list/<path>`
+  for the `fs` stand-in in `mv/nwjs.js`.
 
 ## Game detection (`game/GameInspector.kt`)
 
@@ -138,11 +147,17 @@ matters.
 | `mv/debug.js` | before plugins | diagnostics: scenes and load times, errors, audio, video, map transfers, plugin commands, saves, decryption time, periodic stats (read from perf.js) |
 | `mv/engine.js` | before plugins | audio/video extension from config; video unlocked; `window.close` exits the game |
 | `mv/framerate.js` | before plugins | frame rate cap (see below); also times each main-loop iteration for the HUD |
-| `mv/storage.js` | before plugins | `StorageManager` local mode through the save bridge |
+| `mv/picture.js` | before plugins | scaling and picture filters (one shader pass) |
+| `mv/errors.js` | before plugins | reports errors to the host, continues after them if chosen |
+| `mv/fonts.js` | before plugins | font override |
+| `mv/storage.js` | before plugins | `StorageManager` local mode through the save bridge; keeps the old save when writing fails |
 | `mv/input.js` | before plugins | `Input._pollGamepads` fed by `MvPlayer.setPad(bitmask)` (standard gamepad layout) |
 | `mv/lifecycle.js` | before plugins, after framerate.js | pause/resume with reasons (app paused, menu open): stops updates, suspends audio, pauses video, restores master gain |
 | `mv/textinput.js` | before plugins | Android keyboard for `Scene_Name` |
-| `stubs/greenworks.js` | before plugins | global `require()` that only returns a no-op greenworks |
+| `mv/nwjs.js` | before plugins, before stubs that register modules | stand-ins for `require`, `process`, `fs` (read only) and NW.js |
+| `mv/resume.js` | before plugins | app saves: created at calm moments, loaded between two scenes |
+| `mv/afterplugins.js` | before plugins, last | appends the "after plugins" scripts once MV has queued the plugins |
+| `stubs/greenworks.js` | before plugins | registers a no-op greenworks module with `mv/nwjs.js` |
 
 `Utils.isMobileDevice()` is deliberately not faked; only the decisions it drives are
 overridden (see part 1).
@@ -165,9 +180,10 @@ overridden (see part 1).
 ## Performance HUD (`hud/`)
 
 - `mv/perf.js` sends a sample every 250/500/1000 ms through `MvPlayerHost.reportStats`
-  while the HUD is on (nothing is measured or sent while it is off): fps, display
+  while the HUD is on (nothing is sent while it is off; the periodic log statistics
+  measure on their own): fps, display
   refresh (animation frames), logic steps, average and maximum frame gap, 1 % low,
-  slow frames (gap above two 60 Hz frames), JavaScript time per loop iteration, JS heap,
+  slow frames (gap above two frames at the current cap, at least two 60 Hz frames), JavaScript time per loop iteration, JS heap,
   image cache, renderer.
 - Gaps longer than one second (pauses, loading) are ignored; after a pause the timing is
   reset so resuming does not count as a slow frame.
@@ -194,13 +210,16 @@ overridden (see part 1).
 ## Saves (`bridge/PlayerBridge.kt`)
 
 - JavaScript interface `MvPlayerHost`: `saveRead/saveWrite/saveExists/saveRemove(name)`,
-  `log`, `exitGame`, `requestTextInput`. Calls are synchronous like MV's own API.
+  `log`, `exitGame`, `requestTextInput`, `reportStats`, `onGameError`,
+  `appSaveWrite/appSaveRead`. Calls are synchronous like MV's own API.
 - Saves go to `<game>/www/save/` with the PC names and format (`fileN.rpgsave`,
   `global.rpgsave`, `config.rpgsave`, LZString base64), so they can be copied between PC
   and phone. The save folder is listed once per start and cached.
 - Writes go to `<name>.tmp` first, then the old file is replaced by renaming, so a crash
-  never destroys a save. Documents providers may rename new files (" (1)", extensions);
-  `DocumentNode` checks the exact name. A name whitelist prevents path traversal.
+  never destroys a save. If the app ends between deleting the old file and renaming the
+  new one, the complete `.tmp` file is renamed at the next start. Documents providers may rename new files (" (1)", extensions);
+  `DocumentNode` checks the exact name. Names with path separators or a leading dot are
+  refused.
 
 ## Input and on-screen controls
 
@@ -261,16 +280,15 @@ overridden (see part 1).
 - Session header: app version, device model, Android version, WebView version, RAM,
   display; "Share logs" zips the session files through a `FileProvider`.
 - JavaScript logs arrive as category `JS/<Category>`, console output as `Console`.
-- Harmless noise in the test games: `CanvasTextAlign 'undefined'` (drawText without
-  alignment) and a TerraxLighting plugin command issued every frame.
+- Harmless noise in the test games: a TerraxLighting plugin command issued every frame.
 
 ## Development tools
 
 - `tools/dev-server.py "<game folder>" --port 8765 [--save-dir DIR]` mimics the app on the
   desktop (same injection, case-insensitive lookup, decrypted twins, bridge shim with
   synchronous saves), so patches can be tried in a desktop browser. Simulate controller
-  input in the console with `MvPlayer.setPad(1)` / `MvPlayer.setPad(0)`. Keep its patch
-  list and config in sync with `PatchProfiles.kt` and `GameActivity`.
+  input in the console with `MvPlayer.setPad(1)` / `MvPlayer.setPad(0)`. It reads the patch
+  list from `profiles.json`; keep its config in sync with `GameActivity`.
 - Browsers throttle `requestAnimationFrame` in hidden tabs; pump the loop manually
   (`setInterval(() => SceneManager.updateMain(), 16)`) when testing in the background.
 - In the app's JavaScript, `chrome://inspect` works for debug builds (WebView remote

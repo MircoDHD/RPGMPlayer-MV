@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import io.github.mircodhd.mvplayer.debug.DebugLog
 import io.github.mircodhd.mvplayer.storage.DocumentNode
+import io.github.mircodhd.mvplayer.storage.writeSynced
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -110,17 +111,29 @@ class GameLibrary private constructor(private val context: Context) {
         if (!file.isFile) return emptyList()
         return try {
             val array = JSONArray(file.readText())
-            (0 until array.length()).map { fromJson(array.getJSONObject(it)) }
+            val games = (0 until array.length()).mapNotNull { i ->
+                runCatching { fromJson(array.getJSONObject(i)) }
+                    .onFailure { DebugLog.e(TAG, "Skipping a broken library entry", it) }.getOrNull()
+            }
+            if (games.size < array.length()) keepBroken()
+            games
         } catch (e: Exception) {
             DebugLog.e(TAG, "Could not read $file, starting with an empty library", e)
+            keepBroken()
             emptyList()
         }
+    }
+
+    /** The next change overwrites the file; play times and game ids could still be read from the copy. */
+    private fun keepBroken() {
+        runCatching { file.copyTo(File(file.parentFile, "${file.name}.bad"), overwrite = true) }
     }
 
     private fun save() {
         try {
             val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(JSONArray(entries.map(::toJson)).toString(2))
+            // Synced: a power loss right after playing must not leave an empty library.
+            tmp.writeSynced(JSONArray(entries.map(::toJson)).toString(2).toByteArray())
             if (!tmp.renameTo(file)) throw IOException("rename failed")
         } catch (e: IOException) {
             DebugLog.e(TAG, "Could not write $file", e)

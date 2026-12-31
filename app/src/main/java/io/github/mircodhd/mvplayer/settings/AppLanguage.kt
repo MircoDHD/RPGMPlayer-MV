@@ -49,7 +49,12 @@ object AppLanguage {
     /** Before Android 13: the base context of an activity in the chosen language. */
     fun wrap(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
-        val tag = current(base) ?: return base
+        val tag = current(base)
+        if (tag == null) {
+            // Back to the system's language after another one was set in this process.
+            Locale.setDefault(base.resources.configuration.locales[0])
+            return base
+        }
         val locale = Locale.forLanguageTag(tag)
         Locale.setDefault(locale)
         val config = Configuration(base.resources.configuration).apply { setLocales(LocaleList(locale)) }

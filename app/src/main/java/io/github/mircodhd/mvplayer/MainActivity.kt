@@ -17,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -289,6 +290,9 @@ private fun PlayerHome(
             val game = viewModel.games.firstOrNull { it.id == id }
             val store = remember(id) { ResumePoints(context.filesDir, id) }
             var points by remember(id) { mutableStateOf(store.list()) }
+            // The game adds and replaces saves while this screen waits behind it.
+            val revision by ResumePoints.revision.collectAsState()
+            LaunchedEffect(id, revision) { points = withContext(Dispatchers.IO) { store.list() } }
             var message by remember(id) { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
             val resources = LocalResources.current
@@ -297,9 +301,9 @@ private fun PlayerHome(
                 if (uri == null) return@rememberLauncherForActivityResult
                 scope.launch {
                     val count = withContext(Dispatchers.IO) {
-                        runCatching { context.contentResolver.openOutputStream(uri)?.use { store.export(it, title) } }.getOrNull()
+                        runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { store.export(it, title) } }.getOrNull()
                     }
-                    message = if (count != null) resources.getString(R.string.app_saves_exported, count) else resources.getString(R.string.app_saves_transfer_failed)
+                    message = if (count != null) resources.getQuantityString(R.plurals.app_saves_exported, count, count) else resources.getString(R.string.app_saves_transfer_failed)
                 }
             }
             val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -311,7 +315,7 @@ private fun PlayerHome(
                     message = when {
                         count == null -> resources.getString(R.string.app_saves_transfer_failed)
                         count < 0 -> resources.getString(R.string.app_saves_wrong_game)
-                        else -> resources.getString(R.string.app_saves_imported, count)
+                        else -> resources.getQuantityString(R.plurals.app_saves_imported, count, count)
                     }
                     points = store.list()
                 }

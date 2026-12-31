@@ -104,4 +104,15 @@ class SettingsJsonTest {
         val current = SettingsJson.globalFromJson(SettingsJson.globalToJson(GlobalSettings(hud = HudSettings(modules = listOf("frametime")))))
         assertEquals(listOf("frametime"), current.hud.modules)
     }
+
+    @Test
+    fun notANumberFallsBackToDefaults() {
+        val overlay = JSONObject().put("opacity", "NaN").put("scale", "Infinity")
+        val hud = JSONObject().put("opacity", "NaN").put("offsetX", "Infinity")
+        val s = SettingsJson.globalFromJson(JSONObject().put("overlay", overlay).put("hud", hud))
+        assertEquals(OverlaySettings(), s.overlay)
+        assertEquals(HudSettings(), s.hud)
+        SettingsJson.globalToJson(s).toString()
+        assertEquals(null, SettingsJson.gameFromJson(JSONObject().put("overlayScale", "Infinity")).overlayScale)
+    }
 }

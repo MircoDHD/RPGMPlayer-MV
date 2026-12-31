@@ -92,4 +92,10 @@ class PatchProfilesTest {
         assertEquals(mapOf("Map001.json" to false), index.list("data/"))
         assertNull(index.list("audio"))
     }
+
+    @Test
+    fun userPatchUrlsAreEncodedPerSegment() {
+        assertEquals("/mvplayer-patches/a%20b%231%22x.js", UserPatch("mvplayer-patches/a b#1\"x.js", PatchPosition.AFTER_PLUGINS).url)
+        assertEquals("/js/%C3%BCber.js", UserPatch("js/über.js", PatchPosition.AFTER_PLUGINS).url)
+    }
 }

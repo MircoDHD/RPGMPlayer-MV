@@ -6,13 +6,15 @@ package io.github.mircodhd.mvplayer.ui
 /**
  * One version of the changelog, parsed from the Markdown in `assets/changelog/<lang>.md`
  * (the English file is CHANGELOG.md, copied at build time). Only the subset used there is
- * understood: "## version – date" headings, "### Section" headings and "- " bullets whose
- * continuation lines are indented.
+ * understood: "## version – date" headings, "### Section" and "#### Topic" headings and
+ * "- " bullets whose continuation lines are indented.
  */
 data class ChangelogEntry(val version: String, val heading: String, val blocks: List<ChangelogBlock>)
 
 sealed interface ChangelogBlock {
     data class Section(val title: String) : ChangelogBlock
+    /** Groups the bullets of a section, e.g. "Controller" within "Bug Fixes". */
+    data class Topic(val title: String) : ChangelogBlock
     data class Bullet(val text: String) : ChangelogBlock
     data class Paragraph(val text: String) : ChangelogBlock
 }
@@ -36,6 +38,7 @@ object Changelog {
                 }
                 heading == null || line.isBlank() -> Unit
                 line.startsWith("### ") -> blocks += ChangelogBlock.Section(line.removePrefix("### ").trim())
+                line.startsWith("#### ") -> blocks += ChangelogBlock.Topic(line.removePrefix("#### ").trim())
                 line.startsWith("- ") -> blocks += ChangelogBlock.Bullet(line.removePrefix("- ").trim())
                 raw.startsWith("  ") && blocks.lastOrNull() is ChangelogBlock.Bullet -> {
                     val last = blocks.removeAt(blocks.lastIndex) as ChangelogBlock.Bullet

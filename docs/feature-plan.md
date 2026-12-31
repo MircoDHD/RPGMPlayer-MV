@@ -1,6 +1,6 @@
 # Feature plan: input, display, compatibility, saves (0.3 – 0.6)
 
-Status: approved 2026-10-18. **Phase A implemented in 0.3.0**; **Phase B done in 0.4.4**, released in parts: B1 renderer + B4 HUD **in 0.4.0**, B2 frame rates **in 0.4.1**, fixes from device tests in 0.4.2–0.4.3, B3 core set (scaling and filters) **in 0.4.4**, B5 evaluated and deferred; Phase C done in 0.5.0 (see there); D pending.
+Status: approved 2026-10-18. **Phase A implemented in 0.3.0**; **Phase B done in 0.4.4**, released in parts: B1 renderer + B4 HUD **in 0.4.0**, B2 frame rates **in 0.4.1**, fixes from device tests in 0.4.2–0.4.3, B3 core set (scaling and filters) **in 0.4.4**, B5 evaluated and deferred; Phase C done in 0.5.0 and Phase D in 0.6.1 (see there).
 Base: version 0.2.0. Architecture: `docs/analysis.md`, part 2.
 
 Size estimates are rough lines of new/changed code (Kotlin + JS + GLSL), excluding tests.
@@ -259,12 +259,12 @@ used under GPL-3.0 (allowed by "or later").
 **Filter presets:** Off, Pixel perfect (integer + nearest), Smooth (bilinear),
 Sharp & clean (sharp bilinear + CAS), Retro CRT (crt-lottes or crt-geom), Handheld LCD.
 
-**Cost measurement:** the developer cannot run the device, so the app gets a built-in
+**Cost measurement:** the cost depends on the device, so the app gets a built-in
 **filter benchmark** (Game settings → Display → "Measure filters"): on a paused frame it
 draws each filter N times per frame with `gl.finish()` fencing and records the extra ms
 at 60 Hz and native 120 Hz output; results are stored per device and shown as
 low (< 1 ms) / medium (1–3 ms) / high (> 3 ms) next to each filter, and written to the
-log so I can review the numbers.
+log.
 
 **UI:** Display section in Game settings and in the quick menu with live preview (game
 paused behind a scrim; changes apply immediately via `MvPlayer.postfx.configure(...)`):
@@ -312,7 +312,7 @@ loading stayed stable. Too little to justify the change; revisit if load times b
 problem.
 1. Instrument in `mv/debug.js`: wrap `Decrypter.decryptArrayBuffer` and the image/audio
    decrypt paths to sum time per scene change/map transfer; log totals.
-2. You send a log (map transfers in F&H/Termina); I report numbers.
+2. Compare the numbers in a log with map transfers in F&H/Termina.
 3. Only if the gain is relevant: generalise the decrypted-twin path to serve every
    `.rpgmvp/.rpgmvo/.rpgmvm` decrypted, and set `Decrypter.hasEncryptedImages/Audio`
    false for the engine. (Note: native decryption also moves work off the JS thread.)
@@ -648,7 +648,7 @@ switched off again); large mods need a rescan of the index (done when mods chang
 | 0.x.y | Bug-fix deliveries in between (patch digit) |
 
 Each delivery: unit tests + build + lint green, dev-server smoke test (F&H, Termina),
-self review, APK, a short German test checklist, commit + push.
+self review, APK, a short test checklist, commit + push.
 
 ## Test plan on the OnePlus 15 (per phase)
 - **Always (regression):** F&H: title, new game incl. name entry, intro movie, load,

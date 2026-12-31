@@ -67,9 +67,26 @@ interface GameNode {
         val buffer = CharArray(maxChars)
         String(buffer, 0, reader.read(buffer).coerceAtLeast(0))
     }
+}
 
-    /** Total size of all files below this node. */
-    fun totalSize(): Long = if (isDirectory) children().sumOf { it.totalSize() } else length
+/** Total size of all files in and below [nodes]; folders are listed level by level, several at once. */
+fun totalSize(nodes: List<GameNode>, parallelism: Int = 6): Long {
+    // Some providers report a size for folders as well; only files count.
+    fun filesIn(list: List<GameNode>) = list.sumOf { if (it.isDirectory) 0L else it.length }
+    var total = filesIn(nodes)
+    var level = nodes.filter { it.isDirectory }
+    if (level.isEmpty()) return total
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(parallelism)
+    try {
+        while (level.isNotEmpty()) {
+            val children = pool.invokeAll(level.map { java.util.concurrent.Callable { it.children() } }).flatMap { it.get() }
+            total += filesIn(children)
+            level = children.filter { it.isDirectory }
+        }
+    } finally {
+        pool.shutdown()
+    }
+    return total
 }
 
 /** [GameNode] backed by java.io.File; used by unit tests. */
@@ -108,16 +125,16 @@ class FileNode(val file: File) : GameNode {
  * soon after saving can leave an empty file, because Android writes it out later; with
  * the temp-file-then-rename pattern that would replace a good save with an empty one.
  */
-class SyncedOutputStream(private val out: java.io.FileOutputStream, private val onClose: () -> Unit = {}) :
-    java.io.FilterOutputStream(out) {
-    override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+class SyncedOutputStream(private val file: java.io.FileOutputStream, private val onClose: () -> Unit = {}) :
+    java.io.FilterOutputStream(file) {
+    override fun write(b: ByteArray, off: Int, len: Int) = file.write(b, off, len)
 
     override fun close() {
         try {
-            out.flush()
-            runCatching { out.fd.sync() } // some providers' descriptors cannot sync
+            file.flush()
+            runCatching { file.fd.sync() } // some providers' descriptors cannot sync
         } finally {
-            out.close()
+            file.close()
             onClose()
         }
     }
@@ -126,4 +143,18 @@ class SyncedOutputStream(private val out: java.io.FileOutputStream, private val 
 /** Writes [bytes] and forces them onto the storage (see [SyncedOutputStream]). */
 fun java.io.File.writeSynced(bytes: ByteArray) {
     SyncedOutputStream(java.io.FileOutputStream(this)).use { it.write(bytes) }
+}
+
+/** Reads the rest of the stream, or returns null once it holds more than [limit] bytes. */
+fun java.io.InputStream.readAtMost(limit: Long): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) return out.toByteArray()
+        total += n
+        if (total > limit) return null
+        out.write(buffer, 0, n)
+    }
 }

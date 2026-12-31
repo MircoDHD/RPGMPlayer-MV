@@ -83,4 +83,22 @@ class InputRouterTest {
     fun unknownControlsAreIgnored() {
         assertTrue(router.resolve(setOf("k999")).isEmpty())
     }
+
+    /** The HUD button changes the settings, which sets the mapping again while it is held. */
+    @Test
+    fun anAppActionMaySetTheMapping() {
+        val mapping = ControllerMapping.DEFAULT.withAdded(InputAction.TOGGLE_HUD, listOf(b))
+        var fired = 0
+        lateinit var reentrant: InputRouter
+        reentrant = InputRouter(mapping, { bits += it }, {
+            fired++
+            reentrant.mapping = mapping
+        })
+        reentrant.setHardware(setOf(b))
+        reentrant.setHardware(setOf(b, a))
+        assertEquals(1, fired)
+        reentrant.setHardware(emptySet())
+        reentrant.setHardware(setOf(b))
+        assertEquals(2, fired)
+    }
 }

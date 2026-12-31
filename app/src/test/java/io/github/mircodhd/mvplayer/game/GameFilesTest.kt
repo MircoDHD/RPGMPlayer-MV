@@ -7,6 +7,7 @@ import io.github.mircodhd.mvplayer.storage.FileNode
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -84,5 +85,63 @@ class GameFilesTest {
     fun mojibakeRepairNeedsAStrictRoundTrip() {
         assertEquals(emptySet<String>(), MojibakeNames.repairs("plain.png"))
         assertEquals(true, "Ölfass.png" in MojibakeNames.repairs("Ã–lfass.png"))
+    }
+
+    private fun mvGame(plugins: String, system: String): java.io.File {
+        val root = java.nio.file.Files.createTempDirectory("mv").toFile()
+        fun file(path: String, text: String) = java.io.File(root, path).apply { parentFile?.mkdirs(); writeText(text) }
+        file("index.html", "")
+        file("js/plugins.js", plugins)
+        file("js/plugins/Steam.js", "require('./Greenworks')")
+        file("data/System.json", system)
+        return root
+    }
+
+    @Test
+    fun handEditedPluginListAndSystemAreRead() {
+        val root = mvGame(
+            """
+            // [old list]
+            var ${'$'}plugins =
+            [
+            {"name":"Steam","status":true,"description":"see http://x","parameters":{}},
+            {"name":"Off","status":false,"description":"","parameters":{}}, // off
+            ];
+            """.trimIndent(),
+            """{"gameTitle":"Test","encryptionKey":"000102030405060708090a0b0c0d0e0f",}""",
+        )
+        try {
+            val info = GameInspector.inspectMv(FileNode(root), "Folder")
+            assertEquals(listOf("Steam"), info.enabledPlugins)
+            assertEquals(2, info.totalPlugins)
+            assertTrue(info.usesGreenworks)
+            assertEquals("Test", info.title)
+            assertEquals(16, info.encryptionKey!!.size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aCachedScanIsOnlyUsedWhileThePatchesAreTheSame() {
+        val root = mvGame("var ${'$'}plugins = [];", "{}")
+        try {
+            val patches = java.io.File(root, "mvplayer-patches")
+            val first = GameInspector.inspectMv(FileNode(root), "Folder")
+            assertTrue(GameInspector.isCurrent(first))
+            patches.mkdirs()
+            java.io.File(patches, "README.txt").writeText("text")
+            assertTrue(GameInspector.isCurrent(first))
+            java.io.File(patches, "fix.js").writeText("1")
+            assertEquals(false, GameInspector.isCurrent(first))
+            val second = GameInspector.inspectMv(FileNode(root), "Folder")
+            assertTrue(GameInspector.isCurrent(second))
+            java.io.File(patches, "fix.js").renameTo(java.io.File(patches, "fix.js.off"))
+            assertEquals(false, GameInspector.isCurrent(second))
+            root.deleteRecursively()
+            assertEquals(false, GameInspector.isCurrent(second))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

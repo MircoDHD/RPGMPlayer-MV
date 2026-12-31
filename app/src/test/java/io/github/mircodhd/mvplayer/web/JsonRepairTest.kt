@@ -27,6 +27,12 @@ class JsonRepairTest {
     }
 
     @Test
+    fun removesATrailingCommaBeforeAComment() {
+        assertEquals(listOf(1), JSONObject(repaired("{\"a\": [1, /* last */]}")!!).getJSONArray("a").let { a -> List(a.length()) { a.getInt(it) } })
+        assertEquals(1, JSONObject(repaired("{\"a\": 1, // end\n}")!!).getInt("a"))
+    }
+
+    @Test
     fun keepsEscapedQuotesAndUtf8() {
         assertEquals("""{"n":"Kä\"fer,]"}""", repaired("""{"n":"Kä\"fer,]",}"""))
     }

@@ -84,13 +84,22 @@ object JsonRepair {
         return false
     }
 
-    /** Whether the next non-whitespace (and non-comment-start) byte closes an array or object. */
+    /** Whether the next byte after whitespace and comments closes an array or object. */
     private fun closesNext(input: ByteArray, from: Int): Boolean {
         var i = from
         while (i < input.size) {
             when (input[i].toInt()) {
                 ' '.code, '\t'.code, '\r'.code, '\n'.code -> i++
                 ']'.code, '}'.code -> return true
+                '/'.code -> when (input.getOrNull(i + 1)?.toInt()) {
+                    '/'.code -> while (i < input.size && input[i] != '\n'.code.toByte()) i++
+                    '*'.code -> {
+                        i += 2
+                        while (i + 1 < input.size && !(input[i] == '*'.code.toByte() && input[i + 1] == '/'.code.toByte())) i++
+                        i += 2
+                    }
+                    else -> return false
+                }
                 else -> return false
             }
         }

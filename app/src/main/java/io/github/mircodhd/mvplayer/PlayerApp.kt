@@ -7,6 +7,7 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import io.github.mircodhd.mvplayer.debug.DebugLog
 import io.github.mircodhd.mvplayer.debug.DeviceInfo
+import io.github.mircodhd.mvplayer.game.GameInfoCache
 import io.github.mircodhd.mvplayer.patch.PatchProfiles
 
 class PlayerApp : Application() {
@@ -33,5 +34,7 @@ class PlayerApp : Application() {
             else -> level.toString()
         }
         DebugLog.w("Memory", "onTrimMemory $name")
+        // In the background the cached file indexes of all scanned games are the largest spare memory.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) GameInfoCache.clear()
     }
 }

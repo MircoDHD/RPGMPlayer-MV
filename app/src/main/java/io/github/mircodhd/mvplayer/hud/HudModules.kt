@@ -16,8 +16,8 @@ import kotlin.math.roundToInt
  */
 abstract class HudModule(
     val id: String,
-    @StringRes val title: Int,
-    @StringRes val summary: Int,
+    @param:StringRes val title: Int,
+    @param:StringRes val summary: Int,
     /**
      * Tag for the abbreviated labels, in the style of PC overlays (MangoHud, Steam Deck):
      * short, upper case, the same in every language.

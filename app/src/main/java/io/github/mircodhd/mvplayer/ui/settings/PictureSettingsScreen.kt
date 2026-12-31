@@ -33,12 +33,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -102,7 +105,11 @@ fun PicturePanel(
 ) {
     var info by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
+    // Without a window of its own the panel has to ask for the focus, or a controller would
+    // keep steering the game's view behind it. Touch users see no focus mark.
+    val done = remember { FocusRequester() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        LaunchedEffect(Unit) { done.requestFocus() } // in here: the button exists only after this content
         Box(
             Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         )
@@ -119,7 +126,7 @@ fun PicturePanel(
                     IconButton(onClick = { info = true }) {
                         Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.picture_info_title))
                     }
-                    TextButton(onClick = onClose) { Text(stringResource(R.string.dialog_done)) }
+                    TextButton(onClick = onClose, modifier = Modifier.focusRequester(done)) { Text(stringResource(R.string.dialog_done)) }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                     PictureControls(global, overrides, canvas, onChange)

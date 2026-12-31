@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: controller input from the host. Runs after rpg_*.js, before plugins.
- * Patch version: 1
+ * Patch version: 2
  *
  * The host captures controllers natively and calls MvPlayer.setPad(bitmask) with the
  * W3C standard-gamepad button layout. navigator.getGamepads() is not used at all, so
@@ -21,6 +21,15 @@
         current = buttons;
         latched |= buttons;
         if (MvPlayer.unlockAudio) MvPlayer.unlockAudio();
+    };
+
+    /**
+     * Forgets presses the game has not seen yet. Called when the game pauses: the button that
+     * opened a menu must not act in the game when the menu closes.
+     */
+    MvPlayer.clearPad = function () {
+        current = 0;
+        latched = 0;
     };
 
     // Start opens the menu, as most players expect.

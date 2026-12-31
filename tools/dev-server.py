@@ -23,15 +23,12 @@ from urllib.parse import unquote, urlparse
 
 REPO = Path(__file__).resolve().parent.parent
 PATCH_DIR = REPO / "app/src/main/assets/patches"
-SAFE_NAME = re.compile(r"[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,127}")
+SAFE_NAME = re.compile(r'[^\\/:*?"<>|\x00-\x1f.][^\\/:*?"<>|\x00-\x1f]{0,127}')
 MV_HEADER = bytes([0x52, 0x50, 0x47, 0x4D, 0x56, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0])
 ENCRYPTED_EXTENSIONS = {"png": "rpgmvp", "ogg": "rpgmvo", "m4a": "rpgmvm"}
 
-# Mirrors PatchProfiles.kt.
-BEFORE_ENGINE = ["common/player.js"]
-BEFORE_PLUGINS = ["mv/perf.js", "mv/renderer.js", "mv/debug.js", "mv/engine.js", "mv/framerate.js", "mv/storage.js",
-                  "mv/input.js", "mv/lifecycle.js", "mv/textinput.js"]
-GREENWORKS_PATCHES = ["stubs/greenworks.js"]
+PROFILES = PATCH_DIR / "profiles.json"
+POSITIONS = ("beforeEngine", "beforePlugins", "afterPlugins")
 
 HOST_SHIM = """
 window.MvPlayerHost = (function () {
@@ -46,6 +43,13 @@ window.MvPlayerHost = (function () {
         saveWrite: function (name, data) { return call('PUT', name, data).status === 204; },
         saveExists: function (name) { return call('HEAD', name).status === 200; },
         saveRemove: function (name) { return call('DELETE', name).status === 204; },
+        appSaveWrite: function (json, thumbnail, playtime, location, mods) {
+            console.log('[dev] app save (' + json.length + ' chars, ' + playtime + ', ' + location + ') not kept');
+            return true;
+        },
+        appSaveRead: function (id) { return null; },
+        reportStats: function () {},
+        onGameError: function (message) { console.error('[dev] game error: ' + message); },
         exitGame: function () { document.body.innerHTML = '<p style="color:#888">exitGame() called</p>'; },
         requestTextInput: function (current, maxLength) {
             // Asynchronous like the app's dialog.
@@ -109,19 +113,87 @@ def inspect(root: Path, exact, lower):
     has_m4a = any_under("audio/", (".m4a", ".rpgmvm"))
     has_webm = any_under("movies/", (".webm",))
     has_mp4 = any_under("movies/", (".mp4",))
-    profiles = ["mv-base"] + (["greenworks-stub"] if uses_greenworks else [])
+    engine = None
+    try:
+        core = (root / "js/rpg_core.js").read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"RPGMAKER_VERSION\s*=\s*[\"']([\d.]+)", core)
+        engine = m.group(1) if m else None
+    except OSError:
+        pass
+    active = select_profiles(title, plugins, uses_greenworks, engine, lambda name: plugin_sha256(lower, name))
+    profiles = [p["id"] for p in active]
+    patches = {pos: ["/__mvplayer/" + f for p in active for f in p.get(pos, [])] for pos in POSITIONS}
     config = {
         "title": title,
         "audioExt": ".m4a" if (not has_ogg and has_m4a) else ".ogg",
         "videoExt": ".mp4" if (not has_webm and has_mp4) else ".webm",
         "profiles": profiles,
+        "afterPlugins": patches["afterPlugins"],
         "frameRateCap": 60,
         "renderer": "webgl",
         "hud": {"intervalMs": 0},
         "debug": {"verbose": True, "statsIntervalSeconds": 10},
     }
-    before_plugins = BEFORE_PLUGINS + (GREENWORKS_PATCHES if uses_greenworks else [])
-    return config, before_plugins, key
+    return config, patches, key
+
+
+def version_key(v):
+    """Comparable like Changelog.compareVersions: "1.6" equals "1.6.0"."""
+    parts = [int(x) for x in re.findall(r"\d+", v)]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return parts
+
+
+def fs_query(exact, lower, query):
+    """Mirrors GameRequestHandler.serveFsQuery; None for a missing folder."""
+    kind, _, rel = query.partition("/")
+    rel = rel.strip("/")
+    prefix = rel.lower() + "/" if rel else ""
+    entries = {}
+    for path in exact:
+        if path.lower().startswith(prefix):
+            name, slash, _ = path[len(prefix):].partition("/")
+            entries.setdefault(name, bool(slash))
+    if kind == "stat":
+        file = exact.get(rel) or lower.get(rel.lower())
+        is_dir = file is None and bool(entries or not rel)
+        return {"exists": file is not None or is_dir, "dir": is_dir, "size": file.stat().st_size if file else 0}
+    if kind == "list" and (entries or not rel):
+        return [{"name": name, "dir": is_dir} for name, is_dir in entries.items()]
+    return None
+
+
+def plugin_sha256(lower, name):
+    import hashlib
+    path = lower.get(f"js/plugins/{name}.js".lower())
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path else None
+
+
+def select_profiles(title, plugins, uses_greenworks, engine, plugin_hash):
+    """The rules of PatchProfiles.matches, read from the app's own profiles.json."""
+    active = []
+    for profile in json.loads(PROFILES.read_text(encoding="utf-8"))["profiles"]:
+        m = profile.get("match") or {}
+        if m.get("title") and not re.search(m["title"], title, re.I):
+            continue
+        if not set(m.get("plugins", [])) <= set(plugins):
+            continue
+        if "usesGreenworks" in m and m["usesGreenworks"] != uses_greenworks:
+            continue
+        rng = m.get("engine") or {}
+        if rng.get("min") or rng.get("max"):
+            if not engine:
+                continue
+            if rng.get("min") and version_key(engine) < version_key(rng["min"]):
+                continue
+            if rng.get("max") and version_key(engine) > version_key(rng["max"]):
+                continue
+        hashes = m.get("pluginSha256") or {}
+        if not all(n in plugins and plugin_hash(n) == h.lower() for n, h in hashes.items()):
+            continue
+        active.append(profile)
+    return active
 
 
 def decrypted_twin(rel, lookup, key):
@@ -173,6 +245,11 @@ def make_handler(root, exact, lower, index_html, save_dir, key):
                 return self.send_bytes(200, index_html, "text/html; charset=utf-8")
             if path == "/__mvplayer/dev/host-shim.js":
                 return self.send_bytes(200, HOST_SHIM.encode(), "text/javascript")
+            if path.startswith("/__mvplayer/fs/"):
+                result = fs_query(exact, lower, unquote(path[len("/__mvplayer/fs/"):]))
+                if result is None:
+                    return self.send_bytes(404, b"")
+                return self.send_bytes(200, json.dumps(result).encode(), "application/json")
             if path.startswith("/__mvplayer/"):
                 patch = PATCH_DIR / path[len("/__mvplayer/"):]
                 if patch.is_file() and PATCH_DIR in patch.resolve().parents:
@@ -221,12 +298,13 @@ def main():
 
     root = find_web_root(args.game)
     exact, lower = build_index(root)
-    config, before_plugins, key = inspect(root, exact, lower)
+    config, patches, key = inspect(root, exact, lower)
 
     engine_tags = f"<script>window.MvPlayerConfig = {json.dumps(config)};</script>\n"
     engine_tags += '<script src="/__mvplayer/dev/host-shim.js"></script>\n'
-    engine_tags += "".join(f'<script src="/__mvplayer/{p}"></script>\n' for p in BEFORE_ENGINE)
-    plugin_tags = "".join(f'<script src="/__mvplayer/{p}"></script>\n' for p in before_plugins)
+    engine_tags += "".join(f'<script src="{p}"></script>\n' for p in patches["beforeEngine"])
+    # afterPlugins scripts are appended by mv/afterplugins.js, as in the app.
+    plugin_tags = "".join(f'<script src="{p}"></script>\n' for p in patches["beforePlugins"])
     html = (root / "index.html").read_text(encoding="utf-8")
     first_script = re.search(r"<script", html, re.I)
     html = html[:first_script.start()] + engine_tags + html[first_script.start():]

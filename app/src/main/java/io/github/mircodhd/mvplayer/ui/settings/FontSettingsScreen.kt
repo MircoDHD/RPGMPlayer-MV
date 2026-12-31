@@ -81,18 +81,25 @@ fun FontSettingsScreen(
     val scope = rememberCoroutineScope()
     // Bumped after adding or removing a font, to list the files again.
     var revision by remember { mutableIntStateOf(0) }
-    var importFailed by remember { mutableStateOf(false) }
-    val fonts = remember(revision) { FontLibrary.all(context) }
+    // A message after picking a file: not a font, or a web font the app's screens cannot use.
+    var importNote by remember { mutableStateOf<Int?>(null) }
+    val fonts = remember(revision, forApp) { FontLibrary.all(context).filter { !forApp || !it.webOnly } }
     val id = overrideId ?: global.id
     val scale = overrideScale ?: global.scale
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val added = withContext(Dispatchers.IO) { FontLibrary.import(context, uri, displayName(context, uri)) }
-            importFailed = added == null
+            val webOnly = added != null && forApp && FontLibrary.find(context, added)?.webOnly == true
+            importNote = when {
+                added == null -> R.string.font_add_failed
+                webOnly -> R.string.font_web_only
+                else -> null
+            }
             if (added != null) {
                 revision++
-                onChange(added, overrideScale)
+                // A web font stays available for games but cannot become the app's font.
+                if (!webOnly) onChange(added, overrideScale)
             }
         }
     }
@@ -158,9 +165,9 @@ fun FontSettingsScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.font_add))
             }
-            if (importFailed) {
+            importNote?.let { note ->
                 Text(
-                    stringResource(R.string.font_add_failed),
+                    stringResource(note),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp),

@@ -65,12 +65,15 @@ class InputRouter(
     private fun update() {
         val actions = resolve(hardware) + overlay
         val app = actions.filterTo(HashSet()) { it.isAppAction }
-        (app - activeAppActions).forEach(onAppAction)
+        val pressed = app - activeAppActions
         activeAppActions = app
         val bits = InputAction.bitsOf(actions)
         if (bits != lastBits) {
             lastBits = bits
             onBits(bits)
         }
+        // Last, with the new state stored: an app action may change the settings, which sets
+        // [mapping] and comes back here while the button is still held.
+        pressed.forEach(onAppAction)
     }
 }

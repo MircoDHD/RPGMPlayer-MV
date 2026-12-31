@@ -58,6 +58,22 @@ data class OverlayControl(
         return cx to cy
     }
 
+    /**
+     * The position moved so that the whole control, drawn at [scale], lies inside a safe area
+     * [areaAspect] times as wide as high.
+     */
+    fun keptInside(areaAspect: Float, scale: Float): OverlayControl {
+        fun inside(value: Float, anchor: Int, half: Float, length: Float): Float {
+            // From an edge the centre runs from half a control to the length minus that; from the middle both ways.
+            val (from, to) = if (anchor == 0) half - length / 2 to length / 2 - half else half to length - half
+            return if (from <= to) value.coerceIn(from, to) else (from + to) / 2
+        }
+        return copy(
+            x = inside(x, anchor.horizontal, size * scale * aspect.first / 2, areaAspect),
+            y = inside(y, anchor.vertical, size * scale * aspect.second / 2, 1f),
+        )
+    }
+
     fun mirrored(): OverlayControl = copy(anchor = anchor.mirrored(), x = if (anchor.horizontal == 0) -x else x)
 }
 
@@ -96,6 +112,7 @@ object LayoutJson {
         }
         require(controls.map { it.id }.toSet().size == controls.size) { "Duplicate control ids" }
         controls.forEach { c ->
+            require(c.x.isFinite() && c.y.isFinite() && c.size.isFinite() && c.size > 0f) { "Control '${c.id}' has no valid position or size" }
             require(c.type in setOf(ControlType.DPAD, ControlType.STICK) || c.action != null) { "Control '${c.id}' needs an action" }
         }
         return GamepadLayout(

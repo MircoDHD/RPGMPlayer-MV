@@ -29,13 +29,16 @@ import io.github.mircodhd.mvplayer.library.GameScanner
 import io.github.mircodhd.mvplayer.overlay.GamepadLayout
 import io.github.mircodhd.mvplayer.overlay.LayoutRepository
 import io.github.mircodhd.mvplayer.saves.ResumePoints
+import io.github.mircodhd.mvplayer.settings.AppLanguage
 import io.github.mircodhd.mvplayer.settings.GameSettings
 import io.github.mircodhd.mvplayer.settings.GlobalSettings
 import io.github.mircodhd.mvplayer.settings.OverlaySettings
 import io.github.mircodhd.mvplayer.settings.SettingsBackup
 import io.github.mircodhd.mvplayer.settings.SettingsStore
 import io.github.mircodhd.mvplayer.storage.DocumentNode
+import io.github.mircodhd.mvplayer.storage.readAtMost
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.Executors
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
@@ -43,6 +46,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val settingsStore = SettingsStore.get(app)
     private val layoutRepository = LayoutRepository(app)
     private val io = Executors.newSingleThreadExecutor()
+    /** Scans take seconds per game; on their own thread they do not hold up what the user starts. */
+    private val scans = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     var games by mutableStateOf(library.all())
@@ -84,13 +89,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val lastSeen = prefs.getString(KEY_LAST_VERSION, null)
         prefs.edit { putString(KEY_LAST_VERSION, versionName) }
         if (lastSeen == null || lastSeen == versionName) return // fresh install or no update
-        val entries = Changelog.between(loadChangelog(getApplication()), lastSeen, versionName)
+        val entries = Changelog.between(loadChangelog(AppLanguage.wrap(getApplication())), lastSeen, versionName)
         if (entries.isNotEmpty()) changelog = entries
     }
 
     /** "What's new" from the settings: the notes of the installed version. */
     fun openChangelog() {
-        val entries = loadChangelog(getApplication())
+        val entries = loadChangelog(AppLanguage.wrap(getApplication()))
         changelog = entries.filter { it.version == Changelog.baseVersion(versionName) }.ifEmpty { entries.take(1) }
     }
 
@@ -131,7 +136,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         io.execute {
             val result = runCatching {
-                val text = app.contentResolver.openInputStream(uri)!!.use { it.reader().readText() }
+                val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readAtMost(MAX_BACKUP_BYTES) }
+                    ?: throw IOException("larger than any settings export")
+                val text = bytes.toString(Charsets.UTF_8)
                 val contents = SettingsBackup.fromJson(JSONObject(text))
                 contents.layouts.forEach(layoutRepository::saveImported)
                 settingsStore.setGlobal(contents.global)
@@ -201,7 +208,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         app.contentResolver.takePersistableUriPermission(uri, DocumentNode.GRANT_FLAGS)
         val placeholder = library.add(uri.toString(), dir.name) ?: return null
         val cover = library.coverFile(placeholder.id)
-        val (info, details) = GameScanner.scan(dir, cover) ?: return string(R.string.engine_unknown)
+        val scan = runCatching { GameScanner.scan(dir, cover) }
+        val (info, details) = scan.getOrNull() ?: run {
+            // Nothing usable: do not leave an empty entry and an unused folder grant behind.
+            library.remove(placeholder.id)
+            runCatching { app.contentResolver.releasePersistableUriPermission(uri, DocumentNode.GRANT_FLAGS) }
+            scan.exceptionOrNull()?.let { throw it }
+            return string(R.string.engine_unknown)
+        }
         GameInfoCache.put(uri.toString(), info)
         library.update(placeholder.id) { it.copy(title = info.title, details = details) }
         main.post { loadCover(placeholder) }
@@ -217,7 +231,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         library.remove(id)
         settingsStore.removeGame(id)
         gameSettings.remove(id)
-        ResumePoints(getApplication<Application>().filesDir, id).clear()
+        // Deleting the app saves can take a moment on slow storage; the list updates right away.
+        val filesDir = getApplication<Application>().filesDir
+        io.execute { ResumePoints(filesDir, id).clear() }
         covers.remove(id)
         games = library.all()
     }
@@ -225,11 +241,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Re-reads details and the cover of one game, e.g. when its info sheet opens. */
     fun refresh(id: String) {
         val entry = library.find(id) ?: return
-        io.execute { scanBlocking(entry) }
+        scans.execute { scanBlocking(entry) }
     }
 
     private fun refreshAll() {
-        io.execute { library.all().forEach(::scanBlocking) }
+        scans.execute { library.all().forEach(::scanBlocking) }
     }
 
     private fun scanBlocking(entry: GameEntry) {
@@ -241,6 +257,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val result = runCatching { GameScanner.scan(folder, library.coverFile(entry.id)) }
             .onFailure { DebugLog.w(TAG, "Scanning ${entry.location} failed", it) }
             .getOrNull() ?: return
+        if (library.find(entry.id) == null) {
+            library.coverFile(entry.id).delete() // removed while the scan was running
+            return
+        }
         GameInfoCache.put(entry.uri, result.first)
         library.update(entry.id) { it.copy(details = result.second) }
         main.post {
@@ -251,6 +271,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadCover(entry: GameEntry) {
+        if (io.isShutdown) return // a scan that outlived the screen
         io.execute {
             val file = library.coverFile(entry.id)
             val bitmap = file.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) } ?: return@execute
@@ -310,15 +331,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         message = null
     }
 
-    private fun string(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+    // Before Android 13 only wrapped contexts have the app's own language.
+    private fun string(id: Int, vararg args: Any): String = AppLanguage.wrap(getApplication()).getString(id, *args)
 
     override fun onCleared() {
         io.shutdown()
+        scans.shutdown()
     }
 
     private companion object {
         const val TAG = "Library"
         const val APP_STATE = "app_state"
         const val KEY_LAST_VERSION = "last_version"
+        const val MAX_BACKUP_BYTES = 16L * 1024 * 1024
     }
 }

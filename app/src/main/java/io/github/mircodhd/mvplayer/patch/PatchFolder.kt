@@ -10,6 +10,7 @@ import io.github.mircodhd.mvplayer.game.GameInfoCache
 import io.github.mircodhd.mvplayer.game.GameInspector
 import io.github.mircodhd.mvplayer.storage.DocumentNode
 import io.github.mircodhd.mvplayer.storage.GameNode
+import io.github.mircodhd.mvplayer.storage.readAtMost
 
 /**
  * The `mvplayer-patches` folder of one game, for the patch guide: shows what is there,
@@ -19,7 +20,10 @@ import io.github.mircodhd.mvplayer.storage.GameNode
 object PatchFolder {
     private const val TAG = "Patches"
     private const val README = "README.txt"
-    private val SAFE_NAME = Regex("""[^A-Za-z0-9_.\- ]""")
+    private const val MAX_BYTES = 64L * 1024 * 1024
+    private const val MAX_NAME = 80
+    /** Characters Android's shared storage does not allow in names; the rest stays, patches.json refers to it. */
+    private val FORBIDDEN = Regex("""[\\/:*?"<>|\x00-\x1F]""")
 
     /** Files in the folder, or null when the folder does not exist (or the game is unreachable). */
     fun files(context: Context, treeUri: Uri): List<String>? = folder(context, treeUri, create = false)
@@ -40,8 +44,8 @@ object PatchFolder {
     /** Copies a picked file into the folder (creating it); returns the stored name. */
     fun add(context: Context, treeUri: Uri, source: Uri, displayName: String?): String? = runCatching {
         val folder = folder(context, treeUri, create = true) ?: return null
-        val name = (displayName ?: "patch.js").replace(SAFE_NAME, "_").take(80)
-        val bytes = context.contentResolver.openInputStream(source)?.use { it.readBytes() } ?: return null
+        val name = storedName(displayName)
+        val bytes = context.contentResolver.openInputStream(source)?.use { it.readAtMost(MAX_BYTES) } ?: return null
         folder.children().firstOrNull { it.name.equals(name, ignoreCase = true) }?.delete()
         val file = folder.createFile(name) ?: return null
         file.openOutput().use { it.write(bytes) }
@@ -49,6 +53,13 @@ object PatchFolder {
         changed(treeUri)
         name
     }.onFailure { DebugLog.w(TAG, "Cannot add a game patch", it) }.getOrNull()
+
+    /** The picked name as it is stored; a long one is shortened before the extension, which decides whether it runs. */
+    internal fun storedName(displayName: String?): String {
+        val name = displayName.orEmpty().replace(FORBIDDEN, "_").trim().trimStart('.').ifEmpty { "patch.js" }
+        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty() || it.length > 8) "" else ".$it" }
+        return name.dropLast(ext.length).take(MAX_NAME - ext.length) + ext
+    }
 
     private fun folder(context: Context, treeUri: Uri, create: Boolean): GameNode? {
         val root = DocumentNode.root(context, treeUri) ?: return null

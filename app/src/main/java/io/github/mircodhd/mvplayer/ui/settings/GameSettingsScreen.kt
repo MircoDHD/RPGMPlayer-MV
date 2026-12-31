@@ -82,8 +82,9 @@ fun GameSettingsScreen(
                     }
                 },
                 actions = {
-                    if (!game.isEmpty) {
-                        TextButton(onClick = { onChange(GameSettings()) }) { Text(stringResource(R.string.game_settings_reset_all)) }
+                    // Mods have their own screen and are no setting shown here, so they stay on.
+                    if (!game.copy(mods = emptyList()).isEmpty) {
+                        TextButton(onClick = { onChange(GameSettings(mods = game.mods)) }) { Text(stringResource(R.string.game_settings_reset_all)) }
                     }
                 },
                 scrollBehavior = scrollBehavior,

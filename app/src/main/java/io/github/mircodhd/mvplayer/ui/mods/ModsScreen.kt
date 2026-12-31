@@ -40,11 +40,13 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -78,6 +80,8 @@ private class ModAnalysis(val replaced: Map<String, Int>, val conflicts: List<Mo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModsScreen(title: String, treeUri: Uri, enabled: List<String>, onChange: (List<String>) -> Unit, onOpenGuide: () -> Unit, onBack: () -> Unit) {
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnChange by rememberUpdatedState(onChange)
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -88,20 +92,26 @@ fun ModsScreen(title: String, treeUri: Uri, enabled: List<String>, onChange: (Li
     var toRemove by remember { mutableStateOf<Mod?>(null) }
     var gameIndex by remember { mutableStateOf<FileIndex?>(null) }
     // Indexes of mod folders, built once per visit (a full www copy has thousands of files).
-    val modIndexes = remember { mutableStateMapOf<String, FileIndex>() }
+    // A cache for the IO work below, not UI state: nothing is drawn from it.
+    val modIndexes = remember { java.util.concurrent.ConcurrentHashMap<String, FileIndex>() }
     var analysis by remember { mutableStateOf<ModAnalysis?>(null) }
 
     LaunchedEffect(treeUri, reload) {
-        val known = gameIndex
-        val (list, index) = withContext(Dispatchers.IO) {
+        val (list, webRoot) = withContext(Dispatchers.IO) {
             runCatching {
-                val root = DocumentNode.root(context, treeUri) ?: return@runCatching emptyList<Mod>() to known
-                val webRoot = GameInspector.detect(root).webRoot ?: return@runCatching emptyList<Mod>() to known
-                Mods.find(root, webRoot) to (known ?: FileIndex.build(webRoot))
-            }.getOrDefault(emptyList<Mod>() to known)
-        }
-        gameIndex = index
+                val root = DocumentNode.root(context, treeUri) ?: return@runCatching null
+                val webRoot = GameInspector.detect(root).webRoot ?: return@runCatching null
+                Mods.find(root, webRoot) to webRoot
+            }.getOrNull()
+        } ?: (emptyList<Mod>() to null)
         found = list
+        // Only for the counts and conflicts below, so the list does not wait for it. The
+        // library's scan never includes mods.
+        if (gameIndex == null && webRoot != null) {
+            gameIndex = withContext(Dispatchers.IO) {
+                GameInfoCache.get(treeUri.toString())?.first?.index ?: runCatching { FileIndex.build(webRoot) }.getOrNull()
+            }
+        }
     }
     // Active mods first, in their order, then the others by name.
     val mods = found.orEmpty()
@@ -194,7 +204,9 @@ fun ModsScreen(title: String, treeUri: Uri, enabled: List<String>, onChange: (Li
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { Mods.remove(mod) }
                         if (ok) {
-                            if (active.any { it.id == mod.id }) onChange(active.map { it.id } - mod.id)
+                            // Deleting takes a while; the order may have changed meanwhile.
+                            val rest = currentEnabled.filterNot { it.equals(mod.id, ignoreCase = true) }
+                            if (rest.size < currentEnabled.size) currentOnChange(rest)
                             modIndexes.remove(mod.id)
                             GameInfoCache.remove(treeUri.toString())
                         }
@@ -220,7 +232,7 @@ private fun ConflictSection(analysis: ModAnalysis?, active: List<Mod>) {
             analysis.conflicts.isEmpty() -> Text(stringResource(R.string.mods_conflicts_none), style = MaterialTheme.typography.bodyMedium)
             else -> {
                 Text(
-                    stringResource(R.string.mods_conflicts_intro, analysis.conflicts.size),
+                    pluralStringResource(R.plurals.mods_conflicts_intro, analysis.conflicts.size, analysis.conflicts.size),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -317,8 +329,8 @@ private fun ModCard(
                 }
                 mod.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 listOfNotNull(
-                    replaced?.let { stringResource(R.string.mods_replaces, it) },
-                    mod.scripts.size.takeIf { it > 0 }?.let { stringResource(R.string.mods_scripts, it) },
+                    replaced?.let { pluralStringResource(R.plurals.mods_replaces, it, it) },
+                    mod.scripts.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.mods_scripts, it, it) },
                 ).takeIf { it.isNotEmpty() }?.let {
                     Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

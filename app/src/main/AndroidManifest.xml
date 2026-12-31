@@ -53,20 +53,36 @@
             </intent-filter>
         </activity>
 
+        <!-- configChanges with assetsPaths: a new wallpaper changes the system colours, which
+             would restart the running game. enableOnBackInvokedCallback: on Android 16 Back
+             would open the menu directly, also for controllers whose B button sends Back.
+             singleTop: a double tap on Play must not start the game twice. -->
         <activity
             android:name=".GameActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|mcc|mnc|grammaticalGender"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|mcc|mnc|grammaticalGender|assetsPaths"
+            android:enableOnBackInvokedCallback="false"
             android:exported="false"
             android:hardwareAccelerated="true"
+            android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.MvPlayer.Game"
-            android:windowSoftInputMode="adjustNothing" />
+            android:windowSoftInputMode="adjustNothing">
+            <!-- Android 16 ignores screenOrientation on tablets; games and their controls need landscape. -->
+            <property
+                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true" />
+        </activity>
 
         <activity
             android:name=".LayoutEditorActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
-            android:theme="@style/Theme.MvPlayer" />
+            android:theme="@style/Theme.MvPlayer">
+            <!-- Android 16 ignores screenOrientation on tablets; games and their controls need landscape. -->
+            <property
+                android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true" />
+        </activity>
     </application>
 </manifest>

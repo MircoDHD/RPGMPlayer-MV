@@ -44,7 +44,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -97,6 +101,7 @@ fun LayoutEditor(
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var toolbarOffset by remember { mutableStateOf(Offset.Zero) }
+    var areaAspect by remember { mutableFloatStateOf(16f / 9) }
     val colors = controlColors()
     val current = initial.copy(controls = controls.toList())
     val initialLabels = remember(initial) { initial.controls.associate { it.id to it.label } }
@@ -117,7 +122,7 @@ fun LayoutEditor(
             )
         }
 
-        ControlPlacement(current, scale, includeHidden = true) { control, boxModifier ->
+        ControlPlacement(current, scale, includeHidden = true, onAreaAspect = { areaAspect = it }) { control, boxModifier ->
             val isSelected = control.id == selectedId
             Box(
                 boxModifier
@@ -139,7 +144,7 @@ fun LayoutEditor(
                             controls[index] = c.copy(
                                 x = (c.x + if (c.anchor.horizontal == 1) -dx else dx),
                                 y = (c.y + if (c.anchor.vertical == 1) -dy else dy),
-                            )
+                            ).keptInside(areaAspect, scale)
                         }
                     },
             ) {
@@ -266,6 +271,9 @@ private fun EditorToolbar(
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Like the picture panel: shares the game's window, so a controller needs the focus here.
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocus() }
     Surface(shape = RoundedCornerShape(28.dp), tonalElevation = 6.dp, shadowElevation = 6.dp, modifier = modifier) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             DragHandle(onDrag)
@@ -276,7 +284,7 @@ private fun EditorToolbar(
                         style = if (selected != null) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(start = 4.dp, end = 8.dp),
                     )
-                    TextButton(onClick = onAdd) { Text(stringResource(R.string.editor_add)) }
+                    TextButton(onClick = onAdd, modifier = Modifier.focusRequester(first)) { Text(stringResource(R.string.editor_add)) }
                     TextButton(onClick = onReset) { Text(stringResource(R.string.editor_reset)) }
                     TextButton(onClick = onCancel) { Text(stringResource(R.string.dialog_cancel)) }
                     TextButton(onClick = onSave) { Text(stringResource(R.string.editor_save)) }
@@ -320,14 +328,21 @@ private fun controlName(control: OverlayControl): String = control.label ?: when
 private val OverlayControl.hasLabel: Boolean
     get() = type != ControlType.DPAD && type != ControlType.STICK && action != InputAction.QUICK_MENU
 
-/** Typed size in percent; applied on "done" or when the field loses focus. */
+/**
+ * Typed size in percent; applied on "done", when the field loses focus, and as soon as two
+ * digits give a valid size (tapping Save does not take the focus away).
+ */
 @Composable
 private fun SizeField(control: OverlayControl, onSize: (Float) -> Unit) {
     var text by remember(control.id, control.size) { mutableStateOf(sizePercent(control.size).toString()) }
-    val apply = { text.toIntOrNull()?.let { onSize(it / 100f) } }
+    // Only a new number: the shown one is rounded, and applying it would change the size.
+    val apply = { text.toIntOrNull()?.takeIf { it != sizePercent(control.size) }?.let { onSize(it / 100f) } }
     OutlinedTextField(
         value = text,
-        onValueChange = { value -> text = value.filter(Char::isDigit).take(2) },
+        onValueChange = { value ->
+            text = value.filter(Char::isDigit).take(2)
+            if (text.length == 2 && text.toInt() / 100f in MIN_SIZE..MAX_SIZE) apply()
+        },
         singleLine = true,
         suffix = { Text("%") },
         textStyle = MaterialTheme.typography.bodyMedium,

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /*
- * RPGM Player: app saves ("Stände"). Runs after rpg_*.js, before plugins.
- * Patch version: 3
+ * RPGM Player: app saves. Runs after rpg_*.js, before plugins.
+ * Patch version: 4
  *
  * Every config.appSaves.intervalMinutes of active play (the game running in the
  * foreground, not paused) the current state is saved through the host. It waits for a
@@ -17,7 +17,9 @@
  * the background, which would lose up to a whole interval of play.
  * The ids of the active mods (config.appSaves.mods) are stored with each point.
  *
- * MvPlayer.appSaves.load(id) loads a point like MV's load screen does. With
+ * MvPlayer.appSaves.load(id) loads a point like MV's load screen does: the state is replaced
+ * between two scenes (Scene_AppSaveLoad), because a running map scene would update the
+ * loaded map's events with the old map's data. With
  * config.appSaves.loadOnStart the game skips its title and loads that point once the boot
  * scene has read the database.
  */
@@ -29,6 +31,7 @@
     var CHECK_MS = 2000;
     var THUMB_WIDTH = 192;
     var LEAVE_MIN_MS = 2 * 60000;
+    var RETRY_MS = 60000;  // wait after a failed save, e.g. with the storage full
 
     var mods = JSON.stringify(options.mods || []);
     var enabled = !!options.enabled;
@@ -36,6 +39,7 @@
     var played = 0;        // active play since the last point, ms
     var lastTick = 0;
     var lastCheck = 0;
+    var pending = null;    // { id, contents } for Scene_AppSaveLoad
 
     function isPlaying() {
         var scene = SceneManager._scene;
@@ -46,7 +50,8 @@
     /** A moment where saving and later loading gives the same situation back. */
     function isCalm() {
         var scene = SceneManager._scene;
-        return scene instanceof Scene_Map && scene.isActive() && !SceneManager.isSceneChanging() &&
+        // Not after an error stopped the game: its state may be broken.
+        return !SceneManager._stopped && scene instanceof Scene_Map && scene.isActive() && !SceneManager.isSceneChanging() &&
             !$gamePlayer.isTransferring() && !$gameMap.isEventRunning() && !$gameMessage.isBusy() &&
             !$gamePlayer.isMoving();
     }
@@ -94,7 +99,46 @@
         }
     }
 
-    /** Loads a point like Scene_Load does. */
+    /** An empty scene that puts the loaded state in place once the old scene has ended. */
+    function Scene_AppSaveLoad() {
+        this.initialize.apply(this, arguments);
+    }
+    Scene_AppSaveLoad.prototype = Object.create(Scene_Base.prototype);
+    Scene_AppSaveLoad.prototype.constructor = Scene_AppSaveLoad;
+
+    Scene_AppSaveLoad.prototype.create = function () {
+        Scene_Base.prototype.create.call(this);
+        var point = pending;
+        pending = null;
+        this._loadedId = null;
+        try {
+            AudioManager.stopAll();
+            DataManager.createGameObjects();
+            DataManager.extractSaveContents(point.contents);
+            if ($gameSystem.versionId() !== $dataSystem.versionId) {
+                $gamePlayer.reserveTransfer($gameMap.mapId(), $gamePlayer.x, $gamePlayer.y);
+                $gamePlayer.requestMapReload();
+            }
+            this._loadedId = point.id;
+        } catch (e) {
+            MvPlayer.log('e', 'AppSaves', 'Could not load the app save, back to the title: ' + (e && e.stack || e));
+            DataManager.createGameObjects(); // the title's windows need intact ones
+        }
+    };
+
+    Scene_AppSaveLoad.prototype.start = function () {
+        Scene_Base.prototype.start.call(this);
+        SceneManager.goto(this._loadedId ? Scene_Map : Scene_Title);
+    };
+
+    Scene_AppSaveLoad.prototype.terminate = function () {
+        Scene_Base.prototype.terminate.call(this);
+        if (!this._loadedId) return;
+        $gameSystem.onAfterLoad();
+        MvPlayer.log('i', 'AppSaves', 'Loaded app save ' + this._loadedId + ' (' + $gameSystem.playtimeText() + ')');
+    };
+
+    /** Starts loading a point; false when it is missing or unreadable, and nothing changes then. */
     function load(id) {
         var json = host && host.appSaveRead ? host.appSaveRead(id) : null;
         if (!json) {
@@ -102,18 +146,12 @@
             return false;
         }
         try {
-            var contents = JsonEx.parse(json);
-            AudioManager.stopAll();
-            DataManager.createGameObjects();
-            DataManager.extractSaveContents(contents);
-            if ($gameSystem.versionId() !== $dataSystem.versionId) {
-                $gamePlayer.reserveTransfer($gameMap.mapId(), $gamePlayer.x, $gamePlayer.y);
-                $gamePlayer.requestMapReload();
-            }
-            SceneManager.goto(Scene_Map);
-            $gameSystem.onAfterLoad();
+            pending = { id: id, contents: JsonEx.parse(json) };
+            var scene = SceneManager._scene;
+            SceneManager.goto(Scene_AppSaveLoad);
+            // The map fades out as it does for a transfer.
+            if (scene instanceof Scene_Map && SceneManager.isCurrentSceneStarted()) scene.startFadeOut(scene.fadeSpeed(), false);
             played = 0;
-            MvPlayer.log('i', 'AppSaves', 'Loaded app save ' + id + ' (' + $gameSystem.playtimeText() + ')');
             return true;
         } catch (e) {
             MvPlayer.log('e', 'AppSaves', 'Could not load app save ' + id + ': ' + (e && e.stack || e));
@@ -127,9 +165,9 @@
         lastTick = now;
         // Longer gaps are pauses (menu, background), not play.
         if (enabled && delta > 0 && delta < 1000 && isPlaying()) played += delta;
-        if (played < intervalMs || now - lastCheck < CHECK_MS) return;
+        if (!enabled || played < intervalMs || now - lastCheck < CHECK_MS) return;
         lastCheck = now;
-        if (isCalm() && create()) played = 0;
+        if (isCalm()) played = create() ? 0 : Math.max(0, intervalMs - RETRY_MS);
     }
 
     /** The app goes to the background: save now unless the last point is recent. */

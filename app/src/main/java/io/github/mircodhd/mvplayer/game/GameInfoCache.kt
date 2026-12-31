@@ -38,4 +38,12 @@ object GameInfoCache {
     fun remove(folderUri: String) {
         entries.remove(folderUri)
     }
+
+    /**
+     * Drops all cached games when Android asks to free memory. A running game keeps its own
+     * index; only a later start has to list its files again.
+     */
+    fun clear() {
+        entries.clear()
+    }
 }

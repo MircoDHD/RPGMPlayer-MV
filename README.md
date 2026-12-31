@@ -130,9 +130,12 @@ More technical detail: [docs/analysis.md](docs/analysis.md).
 - **Diagnostic logs:** to help find bugs, session logs are written to
   `Documents/RPGM Player/logs/` (the last 15 sessions are kept).
 - **What is logged:** device and WebView details, game info, app lifecycle, controller
-  input, audio state, scene changes, errors and performance statistics.
+  input, audio state, scene changes, errors and performance statistics. This includes the
+  names and folders of your games and mods, map names, the names of controllers and wired
+  audio devices, and the language. Bluetooth device names, your mobile carrier and typed
+  text are left out.
 - **Opt out:** switch logging off under **Settings → Privacy & diagnostics**.
-- **Sharing is up to you:** **Share logs** packs the logs into a zip, e.g. to attach to a
+- **Sharing is up to you:** **Share logs** packs all kept logs into a zip, e.g. to attach to a
   bug report.
 
 ## License

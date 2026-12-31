@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
@@ -56,16 +55,15 @@ fun VirtualGamepad(
     val colors = controlColors()
     val report by rememberUpdatedState(onActionsChanged)
 
-    LaunchedEffect(layout) {
-        snapshotFlow { pressed.values.flatten().toSet() }.collect { report(it) }
-    }
     DisposableEffect(layout) {
         onDispose { report(emptySet()) }
     }
 
     ControlPlacement(layout, settings.scale, modifier.alpha(settings.opacity)) { control, boxModifier ->
         Box(
-            boxModifier.pointerInput(control, settings.haptics) {
+            // [layout] is a key too: a control that is equal in the new layout must report into
+            // the new maps above, not go on writing into those of the old layout.
+            boxModifier.pointerInput(layout, control, settings.haptics) {
                 trackControl(control) { actions, knob ->
                     val before = pressed[control.id].orEmpty()
                     if (settings.haptics && (actions - before).isNotEmpty()) {
@@ -73,6 +71,8 @@ fun VirtualGamepad(
                     }
                     pressed[control.id] = actions
                     knobs[control.id] = knob
+                    // At once, not with the next frame: a tap shorter than a frame would be lost.
+                    if (actions != before) report(pressed.values.flatten().toSet())
                 }
             },
         ) {
@@ -92,6 +92,8 @@ fun ControlPlacement(
     modifier: Modifier = Modifier,
     includeHidden: Boolean = false,
     insets: Boolean = true,
+    /** Receives the width of the safe area relative to its height. */
+    onAreaAspect: (Float) -> Unit = {},
     content: @Composable (OverlayControl, Modifier) -> Unit,
 ) {
     // System bars and cutouts, but not the keyboard: controls must not move when it opens.
@@ -100,6 +102,7 @@ fun ControlPlacement(
         val width = constraints.maxWidth.toFloat()
         val height = constraints.maxHeight.toFloat()
         val density = LocalDensity.current
+        SideEffect { if (height > 0) onAreaAspect(width / height) }
         val controls = if (includeHidden) layout.controls else layout.visibleControls
         for (control in controls) {
             key(control.id) {

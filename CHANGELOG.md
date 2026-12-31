@@ -4,6 +4,76 @@ All notable changes to RobustPlainGameMaker Player - MyVersion ("RPGM Player - M
 Versions follow `major.minor.patch`: the minor digit for new features, the patch digit for
 fixes. Dates are build dates.
 
+## 0.6.2 – 2026-12-31
+### Features
+- Allow save files with spaces, brackets and accented letters in their names
+- Use plain images and sounds of a mod in encrypted games
+- Operate the picture panel and the layout editor in game with a controller
+
+### Performance Improvements
+- Show the mod list before the game's files are indexed
+- Scan games in the library without holding up other actions
+- Report touch buttons without waiting for the next frame
+- Change the text size in game without loading the font again
+
+### Bug Fixes
+
+#### Saves
+- Keep the old save when writing a new one fails, e.g. with the storage full
+- Recover a save when the app ended while writing it
+- Load auto saves made on another map without errors or a hang
+- Finish the last auto save before the game closes
+- Show the title instead of an old auto save after Android ended the app
+- Refresh the auto save list after playing
+- Respect switched-off auto saves in a running game
+- Wait a minute before trying a failed auto save again
+
+#### Controller
+- Fix a crash when a button switches the performance HUD
+- Treat a controller's Back button as Cancel on Android 16
+- Assign the same button twice in a row with one press each
+- Keep the volume keys working while a button is assigned
+- Ignore the button that opened a menu once the menu closes
+
+#### Layout
+- Keep touch buttons working after switching the layout in game
+- Keep layouts of other games when saving for one game only
+- Apply a layout saved for all games to the current game too
+- Keep dragged buttons on the screen
+- Apply a typed button size when saving right away
+- Keep games in landscape on tablets with Android 16
+
+#### Picture
+- Fix a black screen after switching on a filter in game
+- Fill the screen after a game changes its resolution with a filter on
+- Keep the performance HUD in place when it is moved again
+- Keep labels and values of the performance HUD aligned in narrow widths
+
+#### Games
+- Play videos and sounds correctly from any position
+- Wait with starting a game while the app is in the background
+- Start a game only once after a double tap on Play
+- Keep a game running when the wallpaper colours change
+- Show an error instead of crashing when the game folder is gone
+- Resume the music after continuing from an error
+- Offer a retry when a map fails to load with "Continue after errors" on
+- Read plugin lists and data files with comments or extra commas
+
+#### Mods
+- Never list the mvplayer-mods folder itself as a mod
+- Keep mods switched on when resetting a game's settings
+- Load patches and scripts with special characters in their names
+- Notice patches added with a file manager
+
+#### Settings
+- Reject damaged values in imported settings
+- Show all messages in the chosen app language on Android 11 and 12
+- Explain that WOFF fonts work only in games
+
+#### Logs and privacy
+- Leave Bluetooth names and the mobile carrier out of the logs
+- Keep auto saves of other games out of reach for game scripts
+
 ## 0.6.1 – 2026-10-25 (Phase D: mods)
 ### Added
 - **Mods without changing the game**: put a mod's folder next to the game's www folder;

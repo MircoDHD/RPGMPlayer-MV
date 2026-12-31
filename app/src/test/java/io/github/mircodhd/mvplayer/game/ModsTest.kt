@@ -17,7 +17,7 @@ class ModsTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private fun file(root: File, path: String, text: String = "x") = File(root, path).apply { parentFile.mkdirs(); writeText(text) }
+    private fun file(root: File, path: String, text: String = "x") = File(root, path).apply { parentFile?.mkdirs(); writeText(text) }
 
     /** A game folder like the PC version, with two mods next to www as players unpack them. */
     private fun game(): File {
@@ -77,6 +77,16 @@ class ModsTest {
     }
 
     @Test
+    fun nullTextsInModJsonAreMissing() {
+        val dir = game()
+        file(dir, "Bug Fix/mod.json", """{"name":"Bug Fix Mod","author":null,"version":null}""")
+        val root = FileNode(dir)
+        val mod = Mods.find(root, root.children().first { it.name == "www" }).first { it.id == "Bug Fix" }
+        assertEquals(null, mod.author)
+        assertEquals(null, mod.version)
+    }
+
+    @Test
     fun coreFilesAreMarked() {
         assertEquals(true, ModConflict("js/rpg_objects.js", emptyList()).isCore)
         assertEquals(true, ModConflict("JS/plugins.js", emptyList()).isCore)
@@ -119,5 +129,39 @@ class ModsTest {
     fun modOrderIsStoredPerGame() {
         val settings = GameSettings(mods = listOf("QoL Patch", "Bug Fix"))
         assertEquals(settings, SettingsJson.gameFromJson(JSONObject(SettingsJson.gameToJson(settings).toString())))
+    }
+
+    @Test
+    fun aPlainImageReplacesTheEncryptedOneBelow() {
+        val root = temp.newFolder("Encrypted")
+        file(root, "www/img/A.rpgmvp", "game")
+        file(root, "www/img/B.rpgmvp", "game")
+        file(root, "Mod/www/img/a.png", "mod")
+        file(root, "Both/www/img/B.png", "both")
+        file(root, "Both/www/img/B.rpgmvp", "both-encrypted")
+        val layers = listOf("Mod/www", "Both/www", "www").map { FileIndex.build(FileNode(File(root, it))) }
+        val index = FileIndex.layered(layers, plainReplacesEncrypted = true)
+        assertEquals(null, index.resolve("img/A.rpgmvp")) // the request handler encrypts a.png instead
+        assertEquals("mod", index.resolve("img/A.png")!!.readText())
+        assertEquals("both-encrypted", index.resolve("img/B.rpgmvp")!!.readText())
+        // An unencrypted game keeps its files as they are.
+        assertEquals("game", FileIndex.layered(layers).resolve("img/A.rpgmvp")!!.readText())
+        assertEquals(1, Mods.replacedCount(layers[0], layers[2]))
+        val mods = listOf("Mod", "Other").map { Mod(it, it, null, null, null, FileNode(root)) }
+        assertEquals(listOf("img/a.png"), Mods.conflicts(listOf(mods[0] to layers[0], mods[1] to layers[2])).map { it.path })
+    }
+
+    @Test
+    fun theModsFolderItselfIsNoMod() {
+        val root = temp.newFolder("Loose")
+        file(root, "www/index.html")
+        file(root, "mvplayer-mods/data/Map001.json")
+        file(root, "mvplayer-mods/Good/data/Map001.json")
+        file(root, "www/mvplayer-mods/Inner/data/Map001.json")
+        val node = FileNode(root)
+        val webRoot = node.children().first { it.name == "www" }
+        assertEquals(false, Mods.find(node, webRoot).any { it.id == "mvplayer-mods" })
+        assertEquals(true, Mods.find(node, webRoot).any { it.id == "Good" })
+        assertEquals(listOf("index.html"), FileIndex.build(webRoot).paths.toList())
     }
 }

@@ -12,9 +12,11 @@ import androidx.core.graphics.scale
 import io.github.mircodhd.mvplayer.debug.DebugLog
 import io.github.mircodhd.mvplayer.game.GameInfo
 import io.github.mircodhd.mvplayer.game.GameInspector
+import io.github.mircodhd.mvplayer.game.Mods
 import io.github.mircodhd.mvplayer.game.MvDecrypter
 import io.github.mircodhd.mvplayer.patch.PatchProfiles
 import io.github.mircodhd.mvplayer.storage.GameNode
+import io.github.mircodhd.mvplayer.storage.totalSize
 import java.io.File
 
 /** Reads library details and the cover image from a game folder. Call off the main thread. */
@@ -32,9 +34,12 @@ object GameScanner {
             pixiVersion = info.pixiVersion,
             enabledPlugins = info.enabledPlugins.size,
             totalPlugins = info.totalPlugins,
-            // The web root is already indexed; only files next to it (Game.exe, DLLs) need a walk.
-            sizeBytes = info.index.totalBytes +
-                if (webRoot === folder) 0 else folder.children().filterNot { it.name == webRoot.name }.sumOf { it.totalSize() },
+            // The web root is already indexed; only what is next to it (Game.exe, DLLs, mods) or
+            // left out of the index (mods inside the web root) needs a walk.
+            sizeBytes = info.index.totalBytes + totalSize(
+                (if (webRoot === folder) emptyList() else folder.children().filterNot { it.name == webRoot.name }) +
+                    webRoot.children().filter { it.isDirectory && it.name.equals(Mods.FOLDER, ignoreCase = true) },
+            ),
             fileCount = info.index.size,
             encrypted = info.encryptionKey != null,
             usesGreenworks = info.usesGreenworks,

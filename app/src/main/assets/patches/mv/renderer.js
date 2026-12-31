@@ -139,10 +139,11 @@
     function checkErrorsSoon(gl) {
         var frames = 0;
         var _render = Graphics.render;
-        Graphics.render = function () {
+        var check = function () {
             var result = _render.apply(this, arguments);
             if (++frames === 30) {
-                Graphics.render = _render;
+                // Unhook only if nothing wrapped render after us; otherwise stay as a pass-through.
+                if (Graphics.render === check) Graphics.render = _render;
                 var errors = [];
                 for (var error = gl.getError(); error !== gl.NO_ERROR && errors.length < 8; error = gl.getError()) {
                     errors.push('0x' + error.toString(16));
@@ -152,5 +153,6 @@
             }
             return result;
         };
+        Graphics.render = check;
     }
 })();

@@ -65,4 +65,10 @@ class ChangelogTest {
         val german = Changelog.parse(File("src/main/assets/changelog/de.md").readText()).map { it.version }
         assertEquals(english, german)
     }
+
+    @Test
+    fun topicsGroupTheBulletsOfASection() {
+        val blocks = Changelog.parse("## 1.0.0 – 2026-01-01\n### Bug Fixes\n\n#### Saves\n- A fix\n").single().blocks
+        assertEquals(listOf(ChangelogBlock.Section("Bug Fixes"), ChangelogBlock.Topic("Saves"), ChangelogBlock.Bullet("A fix")), blocks)
+    }
 }

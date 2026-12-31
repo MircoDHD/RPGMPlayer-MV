@@ -3,6 +3,76 @@
 Deutsche Fassung von CHANGELOG.md für die "Was ist neu"-Box der App. Bei jeder Version
 zusammen mit CHANGELOG.md aktualisieren.
 
+## 0.6.2 – 31.12.2026
+### Neue Funktionen
+- Speichernamen mit Leerzeichen, Klammern und Umlauten zulassen
+- Unverschlüsselte Bilder und Töne einer Mod auch in verschlüsselten Spielen verwenden
+- Bild-Menü und Layout-Editor im Spiel mit dem Controller bedienen
+
+### Leistung
+- Mod-Liste anzeigen, bevor die Spieldateien eingelesen sind
+- Spiele in der Bibliothek einlesen, ohne andere Aktionen aufzuhalten
+- Touch-Tasten melden, ohne auf das nächste Bild zu warten
+- Textgröße im Spiel ändern, ohne die Schrift neu zu laden
+
+### Fehlerbehebungen
+
+#### Spielstände
+- Alten Spielstand behalten, wenn das Speichern fehlschlägt, z. B. bei vollem Speicher
+- Spielstand wiederherstellen, wenn die App beim Schreiben beendet wurde
+- Auto-Stände von einer anderen Karte ohne Fehler oder Hänger laden
+- Letzten Auto-Stand fertig speichern, bevor das Spiel schließt
+- Titelbild statt eines alten Auto-Stands zeigen, nachdem Android die App beendet hat
+- Liste der Auto-Stände nach dem Spielen aktualisieren
+- Ausgeschaltete Auto-Stände auch im laufenden Spiel beachten
+- Fehlgeschlagenen Auto-Stand erst nach einer Minute erneut versuchen
+
+#### Controller
+- Absturz beheben, wenn eine Taste das Performance-HUD umschaltet
+- Zurück-Taste des Controllers unter Android 16 als Abbrechen behandeln
+- Dieselbe Taste mehrmals nacheinander mit je einem Druck zuweisen
+- Lautstärketasten beim Zuweisen einer Taste weiter nutzen
+- Taste, die ein Menü geöffnet hat, nach dem Schließen ignorieren
+
+#### Layout
+- Touch-Tasten nach einem Layout-Wechsel im Spiel weiter nutzen
+- Layouts anderer Spiele beim Speichern für nur ein Spiel behalten
+- Für alle Spiele gespeichertes Layout auch im aktuellen Spiel anwenden
+- Verschobene Tasten auf dem Bildschirm halten
+- Eingetippte Tastengröße auch beim direkten Speichern übernehmen
+- Spiele auf Tablets mit Android 16 im Querformat halten
+
+#### Bild
+- Schwarzes Bild nach dem Einschalten eines Filters im Spiel beheben
+- Bild nach einem Auflösungswechsel des Spiels auch mit Filter ganz ausfüllen
+- Performance-HUD beim erneuten Verschieben an seinem Platz halten
+- Beschriftungen und Werte im schmalen Performance-HUD auf einer Höhe halten
+
+#### Spiele
+- Videos und Töne von jeder Stelle aus richtig abspielen
+- Spielstart abwarten, solange die App im Hintergrund ist
+- Spiel nach einem Doppeltipp auf Spielen nur einmal starten
+- Spiel weiterlaufen lassen, wenn sich die Farben des Hintergrundbilds ändern
+- Fehlermeldung statt Absturz zeigen, wenn der Spielordner fehlt
+- Musik nach dem Weiterspielen trotz Fehler fortsetzen
+- Erneuten Versuch anbieten, wenn eine Karte trotz „Bei Fehlern weiterspielen“ nicht lädt
+- Plugin-Listen und Daten mit Kommentaren oder überzähligen Kommas lesen
+
+#### Mods
+- Ordner mvplayer-mods nie selbst als Mod anzeigen
+- Mods beim Zurücksetzen der Spieleinstellungen eingeschaltet lassen
+- Patches und Skripte mit Sonderzeichen im Namen laden
+- Mit dem Dateimanager hinzugefügte Patches erkennen
+
+#### Einstellungen
+- Beschädigte Werte in importierten Einstellungen ablehnen
+- Alle Meldungen unter Android 11 und 12 in der gewählten App-Sprache zeigen
+- Hinweis zeigen, dass WOFF-Schriften nur in Spielen gehen
+
+#### Logs und Datenschutz
+- Bluetooth-Namen und Mobilfunkanbieter nicht mehr in Logs schreiben
+- Auto-Stände anderer Spiele vor Spielskripten schützen
+
 ## 0.6.1 – 25.10.2026 (Phase D: Mods)
 ### Neu
 - **Mods, ohne das Spiel zu verändern**: Lege den Ordner einer Mod neben den www-Ordner des

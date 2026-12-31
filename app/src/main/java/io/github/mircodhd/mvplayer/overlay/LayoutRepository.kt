@@ -39,7 +39,8 @@ class LayoutRepository(private val context: Context) {
 
     /**
      * Saves a customised copy and returns it: a new id unless [layout] is already custom and
-     * [asCopy] is false (a copy keeps per-game changes away from other users of the layout).
+     * [asCopy] is false (a copy keeps per-game changes away from other users of the layout,
+     * see [LayoutSaver]).
      */
     fun saveCustom(layout: GamepadLayout, name: String, asCopy: Boolean = false): GamepadLayout {
         val saved = layout.copy(
@@ -61,10 +62,11 @@ class LayoutRepository(private val context: Context) {
 
     /** Writes a custom layout from a settings import, keeping its id (replaces an existing one). */
     fun saveImported(layout: GamepadLayout) {
-        if (!layout.id.startsWith("custom-")) return
+        // The id is the file name; an id with other characters could not be deleted again.
+        if (!CUSTOM_ID.matches(layout.id)) return
         try {
             customDir.mkdirs()
-            File(customDir, "${layout.id.filter { it.isLetterOrDigit() || it == '-' }}.json")
+            File(customDir, "${layout.id}.json")
                 .writeText(LayoutJson.toJson(layout.copy(builtIn = false)).toString(2))
         } catch (e: IOException) {
             DebugLog.e(TAG, "Could not import layout ${layout.id}", e)
@@ -79,6 +81,7 @@ class LayoutRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "Layouts"
+        private val CUSTOM_ID = Regex("custom-[A-Za-z0-9-]+")
         private const val PRESET_DIR = "gamepad/presets"
         val PRESET_ORDER = listOf("handheld", "console16", "arcade6", "dualanalog", "minimal")
     }

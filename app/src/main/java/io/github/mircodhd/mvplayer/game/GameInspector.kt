@@ -6,9 +6,14 @@ package io.github.mircodhd.mvplayer.game
 import android.os.SystemClock
 import io.github.mircodhd.mvplayer.debug.DebugLog
 import io.github.mircodhd.mvplayer.patch.UserPatch
+import io.github.mircodhd.mvplayer.patch.UserPatches
 import io.github.mircodhd.mvplayer.storage.GameNode
+import io.github.mircodhd.mvplayer.web.JsonRepair
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class Engine { MV, MZ, RGSS, RPG2K, UNKNOWN }
 
@@ -42,7 +47,7 @@ data class GameInfo(
 
 object GameInspector {
     private const val TAG = "Inspector"
-    private const val BOM = "\uFEFF"
+    private val PLUGIN_LIST = Regex("""\${'$'}plugins\s*=\s*\[""")
 
     /** Finds the folder that holds index.html and identifies the engine. */
     fun detect(dir: GameNode): EngineMatch = detectEngine(dir).also {
@@ -79,19 +84,17 @@ object GameInspector {
         val gameIndex = FileIndex.build(webRoot)
         DebugLog.i(TAG, "Indexed ${gameIndex.size} files under $folderName in ${SystemClock.elapsedRealtime() - start} ms")
         // Active mods lie over the game, the first one on top.
-        val index = if (mods.isEmpty()) gameIndex else FileIndex.layered(mods.map { mod ->
+        val layers = mods.map { mod ->
             val modStart = SystemClock.elapsedRealtime()
             FileIndex.build(mod.content).also {
                 DebugLog.i(TAG, "Mod ${mod.id}: ${it.size} files in ${SystemClock.elapsedRealtime() - modStart} ms")
             }
-        } + gameIndex)
+        } + gameIndex
+        val system = readSystem(FileIndex.layered(layers))
+        val encryptionKey = MvDecrypter.parseKey(system?.optString("encryptionKey"))
+        val index = FileIndex.layered(layers, plainReplacesEncrypted = encryptionKey != null)
         val (plugins, totalPlugins) = readPlugins(index)
-        val usesGreenworks = plugins.any { name ->
-            val file = index.resolve("js/plugins/$name.js") ?: return@any false
-            val text = runCatching { file.readText() }.getOrDefault("")
-            text.contains("greenworks", ignoreCase = true)
-        }
-        val system = readSystem(index)
+        val usesGreenworks = usesGreenworks(plugins, index)
         return GameInfo(
             webRoot = webRoot,
             folderName = folderName,
@@ -105,7 +108,7 @@ object GameInspector {
             usesGreenworks = usesGreenworks,
             audioExt = pickAudioExt(index),
             videoExt = pickVideoExt(index),
-            encryptionKey = MvDecrypter.parseKey(system?.optString("encryptionKey")),
+            encryptionKey = encryptionKey,
             index = index,
             modScripts = Mods.existingScripts(mods, index),
             mods = mods.map { it.id },
@@ -119,8 +122,47 @@ object GameInspector {
         }
     }
 
+    /**
+     * Whether a cached [info] still fits the folder: the game is there and its patches folder
+     * holds the same files, which players change with a file manager. A cheap check (one or
+     * two folder listings) instead of a new scan.
+     */
+    fun isCurrent(info: GameInfo): Boolean {
+        val top = info.webRoot.children()
+        if (top.none { it.name.equals("index.html", ignoreCase = true) }) return false
+        val folder = top.firstOrNull { it.isDirectory && it.name.equals(UserPatches.FOLDER, ignoreCase = true) }
+        val now = folder?.children().orEmpty().filter { !it.isDirectory && isPatchFile(it.name) }.associate { it.name to it.length }
+        val known = info.index.list(UserPatches.FOLDER).orEmpty().filter { (name, dir) -> !dir && isPatchFile(name) }
+            .mapValues { (name, _) -> info.index.resolve("${UserPatches.FOLDER}/$name")?.length }
+        return now == known
+    }
+
+    private fun isPatchFile(name: String) = !name.startsWith("._") &&
+        (name.endsWith(".js", ignoreCase = true) || name.endsWith(".json", ignoreCase = true))
+
+    /** Looks for the word in the plugin files, several at once: opening each takes a provider call. */
+    private fun usesGreenworks(plugins: List<String>, index: FileIndex): Boolean {
+        val files = plugins.mapNotNull { index.resolve("js/plugins/$it.js") }
+        if (files.isEmpty()) return false
+        val found = AtomicBoolean()
+        val pool = Executors.newFixedThreadPool(minOf(6, files.size))
+        try {
+            pool.invokeAll(files.map { file ->
+                Callable {
+                    if (!found.get() && runCatching { file.readText() }.getOrDefault("").contains("greenworks", ignoreCase = true)) found.set(true)
+                }
+            })
+        } finally {
+            pool.shutdown()
+        }
+        return found.get()
+    }
+
+    /** Text of a data file, repaired like GameRequestHandler does it for the game itself. */
+    private fun jsonText(bytes: ByteArray): String = (JsonRepair.repair(bytes)?.bytes ?: bytes).toString(Charsets.UTF_8)
+
     private fun readSystem(index: FileIndex): JSONObject? = runCatching {
-        JSONObject(index.require("data/System.json").readText().removePrefix(BOM))
+        JSONObject(jsonText(index.require("data/System.json").readBytes()))
     }.onFailure { DebugLog.w(TAG, "Could not read data/System.json", it) }.getOrNull()
 
     private fun readCoreVersion(index: FileIndex): String? = runCatching {
@@ -132,13 +174,16 @@ object GameInspector {
     /** Enabled plugin names and the total number of entries. */
     private fun readPlugins(index: FileIndex): Pair<List<String>, Int> = runCatching {
         val text = index.require("js/plugins.js").readText()
-        val array = JSONArray(text.substring(text.indexOf('['), text.lastIndexOf(']') + 1))
-        val enabled = (0 until array.length())
-            .map { array.getJSONObject(it) }
+        // The list is JavaScript: comments and a comma after the last entry are fine for the game.
+        val from = PLUGIN_LIST.find(text)?.range?.last ?: text.indexOf('[')
+        val list = jsonText(text.substring(from).toByteArray())
+        val array = JSONArray(list.substring(0, list.lastIndexOf(']') + 1))
+        val entries = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        val enabled = entries
             .filter { it.optBoolean("status") }
             .map { it.optString("name") }
             .filter { it.isNotBlank() }
-        enabled to array.length()
+        enabled to entries.size
     }.getOrElse {
         DebugLog.w(TAG, "Could not read js/plugins.js", it)
         emptyList<String>() to 0

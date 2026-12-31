@@ -92,7 +92,12 @@ class GameRequestHandler(
         }
     }
 
-    private fun serveIndex() = inMemory("text/html", indexHtml)
+    private fun serveIndex(): WebResourceResponse? = try {
+        inMemory("text/html", indexHtml)
+    } catch (e: Exception) {
+        // An exception here would end the app: WebView throws it again on the main thread.
+        unreadable("index.html", e)
+    }
 
     // Patches are small; reading them fully gives the response a Content-Length.
     private fun servePatch(name: String): WebResourceResponse = try {
@@ -129,7 +134,7 @@ class GameRequestHandler(
         } catch (e: java.io.IOException) {
             null
         } ?: return error(404, "Not Found").also { DebugLog.w(TAG, "Missing font $id") }
-        return WebResourceResponse("font/ttf", null, 200, "OK", NO_CACHE + ("Content-Length" to bytes.size.toString()), ByteArrayInputStream(bytes))
+        return WebResourceResponse(MimeTypes.forPath(id).takeIf { it.startsWith("font/") } ?: "font/ttf", null, 200, "OK", NO_CACHE + ("Content-Length" to bytes.size.toString()), ByteArrayInputStream(bytes))
     }
 
     private fun serveFile(path: String, requestHeaders: Map<String, String>): WebResourceResponse? {
@@ -150,17 +155,19 @@ class GameRequestHandler(
         // <video> and some audio paths issue range requests; answer them properly.
         val range = requestHeaders.entries.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
         parseRange(range, length)?.let { (start, end) ->
-            val count = end - start + 1
             val stream = try {
-                file.open(start)
+                file.open()
             } catch (e: Exception) {
                 return unreadable(path, e)
             }
             headers["Content-Range"] = "bytes $start-$end/$length"
-            headers["Content-Length"] = count.toString()
-            return WebResourceResponse(mime, encoding, 206, "Partial Content", headers, LimitedInputStream(stream, count))
+            headers["Content-Length"] = (end - start + 1).toString()
+            // From the start of the file: WebView reads the Range header too and skips to
+            // [start] itself. A stream that already begins there would be skipped twice.
+            return WebResourceResponse(mime, encoding, 206, "Partial Content", headers, LimitedInputStream(stream, end + 1))
         }
-        headers["Content-Length"] = length.toString()
+        // Some document providers report no size (stored as 0); then the stream decides the length.
+        if (length > 0) headers["Content-Length"] = length.toString()
         val stream = try {
             file.open()
         } catch (e: Exception) {
@@ -275,8 +282,8 @@ class GameRequestHandler(
         val (startText, endText) = match.destructured
         val (start, end) = when {
             startText.isEmpty() && endText.isEmpty() -> return null
-            startText.isEmpty() -> (length - endText.toLong()).coerceAtLeast(0) to length - 1
-            else -> startText.toLong() to (endText.toLongOrNull() ?: (length - 1)).coerceAtMost(length - 1)
+            startText.isEmpty() -> (length - (endText.toLongOrNull() ?: return null)).coerceAtLeast(0) to length - 1
+            else -> (startText.toLongOrNull() ?: return null) to (endText.toLongOrNull() ?: (length - 1)).coerceAtMost(length - 1)
         }
         return if (start in 0..end) start to end else null
     }
@@ -308,6 +315,9 @@ class GameRequestHandler(
             if (n > 0) remaining -= n
             return n
         }
+
+        /** Skipping a file stream is a seek, so jumping far into a video stays cheap. */
+        override fun skip(n: Long): Long = super.skip(minOf(n, remaining)).also { remaining -= it }
 
         override fun available(): Int = minOf(super.available().toLong(), remaining).toInt()
     }

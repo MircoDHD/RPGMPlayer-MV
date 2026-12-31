@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">RobustPlainGameMaker Player - MyVersion</string>
     <!-- Short form for the launcher and the library title (initials of the full name). -->
     <string name="app_name_short" translatable="false">RPGM Player - MV</string>
@@ -41,7 +41,7 @@
     <string name="info_engine">Engine</string>
     <string name="info_pixi">PIXI version</string>
     <string name="info_plugins">Plugins</string>
-    <string name="info_plugins_value">%1$d active of %2$d</string>
+    <string name="info_plugins_value" tools:ignore="PluralsCandidate">%1$d active of %2$d</string>
     <string name="info_size">Size</string>
     <string name="info_files">Game files</string>
     <string name="info_encrypted">Encrypted assets</string>
@@ -273,7 +273,7 @@
     <string name="hud_mod_clock_summary">Time of day and play time of this session</string>
     <string name="hud_mod_cost">HUD</string>
     <string name="hud_mod_cost_summary">Time the HUD itself needs per update</string>
-    <string name="hud_slow_frames">%1$d slow</string>
+    <string name="hud_slow_frames" tools:ignore="PluralsCandidate">%1$d slow</string>
     <string name="hud_panel_hz">panel %1$d Hz</string>
     <string name="hud_charging">charging</string>
     <string name="hud_session">session %1$s</string>
@@ -416,6 +416,7 @@
     <string name="font_sample">Hero 123 ÄÖÜ äöü ß</string>
     <string name="font_add">Add your own font…</string>
     <string name="font_add_failed">That file is no TrueType, OpenType or WOFF font.</string>
+    <string name="font_web_only">WOFF fonts work only in games. It was added for them, but the app\'s own screens need a TrueType or OpenType font.</string>
     <string name="font_delete">Remove font</string>
     <string name="font_size">Text size</string>
     <string name="font_size_summary">Smaller for wide fonts, if text no longer fits.</string>
@@ -438,8 +439,8 @@
     <string name="app_saves_title_game">Auto saves · %1$s</string>
     <string name="app_saves_setting">Auto saves</string>
     <string name="app_saves_setting_summary">Every 15 minutes of play the app saves the game by itself, so stopping suddenly loses little. The game\'s own saves stay untouched.</string>
-    <string name="app_saves_intro">Auto saves are made by the app itself, every %1$d minutes of play, at a calm moment on the map. The %2$d newest stay; a new one replaces the oldest. Keep up to %3$d for good. They are separate from the saves you make in the game\'s save menu and stay in the app.</string>
-    <string name="app_saves_empty">No auto saves yet. The first one is made after %1$d minutes of play.</string>
+    <string name="app_saves_intro" tools:ignore="PluralsCandidate">Auto saves are made by the app itself, every %1$d minutes of play, at a calm moment on the map. The %2$d newest stay; a new one replaces the oldest. Keep up to %3$d for good. They are separate from the saves you make in the game\'s save menu and stay in the app.</string>
+    <string name="app_saves_empty" tools:ignore="PluralsCandidate">No auto saves yet. The first one is made after %1$d minutes of play.</string>
     <string name="app_saves_auto">Automatic</string>
     <string name="app_saves_kept">Kept</string>
     <string name="app_saves_playtime">Play time %1$s</string>
@@ -468,7 +469,10 @@
     <string name="patch_guide_2_text">Patches live in a folder called mvplayer-patches next to the game\'s index.html; in games made for Windows that is inside the www folder. The folder stays with the game when you copy it.</string>
     <string name="patch_guide_2_per_game">Open this guide from a game\'s settings to create the folder there with one tap.</string>
     <string name="patch_guide_folder_missing">This game has no patch folder yet.</string>
-    <string name="patch_guide_folder_found">The folder exists and holds %1$d files.</string>
+    <plurals name="patch_guide_folder_found">
+        <item quantity="one">The folder exists and holds %1$d file.</item>
+        <item quantity="other">The folder exists and holds %1$d files.</item>
+    </plurals>
     <string name="patch_guide_create">Create folder</string>
     <string name="patch_guide_created">Folder created, with a short README inside.</string>
     <string name="patch_guide_failed">That did not work. Is the game folder still shared with the app?</string>
@@ -481,7 +485,7 @@
     <string name="patch_guide_4_text">A file called patches.json chooses which scripts run and when. Then only the listed ones run:</string>
     <string name="patch_guide_4_positions">Positions: beforeEngine (before everything), beforePlugins (before the first plugin), afterPlugins (after the last plugin, the default).</string>
     <string name="patch_guide_5_title">Check it</string>
-    <string name="patch_guide_5_text">Start the game. The game\'s info card lists the patches it found under "Game patches". If a patch has an error, the game shows the error dialog; the diagnostic log names the script. To switch a patch off, rename it, e.g. to .js.off.</string>
+    <string name="patch_guide_5_text">Start the game. The game\'s info card lists the patches it found under “Game patches”. If a patch has an error, the game shows the error dialog; the diagnostic log names the script. To switch a patch off, rename it, e.g. to .js.off.</string>
     <string name="patch_guide_previous">Back</string>
     <string name="patch_guide_next">Next</string>
     <!-- Game save manager -->
@@ -493,8 +497,14 @@
     <string name="game_saves_slot">Slot %1$d</string>
     <string name="app_saves_export">Export (zip)</string>
     <string name="app_saves_import">Import (zip)</string>
-    <string name="app_saves_exported">Exported %1$d auto saves.</string>
-    <string name="app_saves_imported">Imported %1$d auto saves.</string>
+    <plurals name="app_saves_exported">
+        <item quantity="one">Exported %1$d auto save.</item>
+        <item quantity="other">Exported %1$d auto saves.</item>
+    </plurals>
+    <plurals name="app_saves_imported">
+        <item quantity="one">Imported %1$d auto save.</item>
+        <item quantity="other">Imported %1$d auto saves.</item>
+    </plurals>
     <string name="app_saves_transfer_failed">That did not work. Is it a zip of auto saves?</string>
     <string name="app_saves_wrong_game">These auto saves belong to another game.</string>
     <!-- Mods -->
@@ -511,12 +521,21 @@
     <string name="mods_info_text">Unpack the mod first (on PC or with a file manager app). Then put the unpacked mod folder, the one that holds the mod\'s own www folder, next to the game\'s www folder or into a folder called mvplayer-mods:</string>
     <string name="mods_info_tree">"Fear &amp; Hunger/\n├─ www/              ← the game\n├─ BugFix Mod/       ← unpacked mod\n│  └─ www/ …\n└─ mvplayer-mods/    ← or in here\n   └─ FnH-QoL-Patch/\n      └─ www/ …"</string>
     <string name="mods_info_warning">Don\'t copy the mod\'s www folder over the game\'s. Then switch the mod on here.</string>
-    <string name="mods_replaces">Replaces %1$d game files</string>
-    <string name="mods_scripts">%1$d scripts (mod.json)</string>
+    <plurals name="mods_replaces">
+        <item quantity="one">Replaces %1$d game file</item>
+        <item quantity="other">Replaces %1$d game files</item>
+    </plurals>
+    <plurals name="mods_scripts">
+        <item quantity="one">%1$d script (mod.json)</item>
+        <item quantity="other">%1$d scripts (mod.json)</item>
+    </plurals>
     <string name="mods_conflicts_title">Conflicts</string>
     <string name="mods_conflicts_checking">Checking which files the mods replace…</string>
     <string name="mods_conflicts_none">No file is replaced by more than one active mod.</string>
-    <string name="mods_conflicts_intro">%1$d files are replaced by several active mods. The upper mod\'s file is used (bold); the others are ignored for that file. Core files decide whether the mods work together at all.</string>
+    <plurals name="mods_conflicts_intro">
+        <item quantity="one">%1$d file is replaced by several active mods. The upper mod\'s file is used (bold); the others are ignored for that file. Core files decide whether the mods work together at all.</item>
+        <item quantity="other">%1$d files are replaced by several active mods. The upper mod\'s file is used (bold); the others are ignored for that file. Core files decide whether the mods work together at all.</item>
+    </plurals>
     <string name="mods_root_folder">(main folder)</string>
     <string name="mods_show_all">Show all %1$d</string>
     <string name="mods_show_less">Show less</string>

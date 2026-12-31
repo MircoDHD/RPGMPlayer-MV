@@ -81,6 +81,10 @@ private fun ChangelogBlockView(block: ChangelogBlock) {
             Text(block.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(4.dp))
         }
+        is ChangelogBlock.Topic -> {
+            Spacer(Modifier.height(8.dp))
+            Text(block.title, style = MaterialTheme.typography.labelLarge)
+        }
         is ChangelogBlock.Bullet -> Row(Modifier.padding(vertical = 3.dp)) {
             Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(10.dp))

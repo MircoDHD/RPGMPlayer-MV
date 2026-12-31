@@ -31,7 +31,8 @@ data class PatchSet(
 /** A script from the game's `mvplayer-patches` folder; [path] is relative to the web root. */
 data class UserPatch(val path: String, val position: PatchPosition) {
     val file: String get() = path.substringAfter('/')
-    val url: String get() = "/" + path.replace(" ", "%20")
+    /** Each segment percent-encoded, so names with spaces, quotes, # or ? still load. */
+    val url: String get() = "/" + path.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 }
 
 /** The result of [PatchProfiles.select]. */

@@ -320,8 +320,8 @@ object SettingsJson {
             mapping = json.optJSONObject("mapping")?.let(ControllerMapping::fromJson) ?: defaults.mapping,
             overlay = OverlaySettings(
                 mode = enumOrNull<OverlayMode>(o.optString("mode")) ?: d.mode,
-                opacity = o.optDouble("opacity", d.opacity.toDouble()).toFloat().coerceIn(OverlaySettings.OPACITY_RANGE),
-                scale = o.optDouble("scale", d.scale.toDouble()).toFloat().coerceIn(OverlaySettings.SCALE_RANGE),
+                opacity = o.finite("opacity", d.opacity).coerceIn(OverlaySettings.OPACITY_RANGE),
+                scale = o.finite("scale", d.scale).coerceIn(OverlaySettings.SCALE_RANGE),
                 haptics = o.optBoolean("haptics", d.haptics),
                 mirror = o.optBoolean("mirror", d.mirror),
                 layoutId = o.optString("layoutId").ifBlank { d.layoutId },
@@ -331,7 +331,7 @@ object SettingsJson {
                 enabled = h.optBoolean("enabled", dh.enabled),
                 corner = enumOrNull<HudCorner>(h.optString("corner")) ?: dh.corner,
                 size = enumOrNull<HudSize>(h.optString("size")) ?: dh.size,
-                opacity = h.optDouble("opacity", dh.opacity.toDouble()).toFloat().coerceIn(HudSettings.OPACITY_RANGE),
+                opacity = h.finite("opacity", dh.opacity).coerceIn(HudSettings.OPACITY_RANGE),
                 detailed = h.optBoolean("detailed", dh.detailed),
                 shortLabels = h.optBoolean("shortLabels", dh.shortLabels),
                 intervalMs = h.optInt("intervalMs", dh.intervalMs).takeIf { it in HudSettings.INTERVALS } ?: dh.intervalMs,
@@ -339,8 +339,8 @@ object SettingsJson {
                     ?.let { if (h.optInt("modulesVersion", 1) < 2) withSeparateGraph(it) else it }
                     ?: dh.modules,
                 widthPercent = h.optInt("widthPercent", dh.widthPercent).takeIf { it in HudSettings.WIDTHS } ?: dh.widthPercent,
-                offsetX = h.optDouble("offsetX", 0.0).toFloat().takeUnless { it.isNaN() } ?: 0f,
-                offsetY = h.optDouble("offsetY", 0.0).toFloat().takeUnless { it.isNaN() } ?: 0f,
+                offsetX = h.finite("offsetX", 0f),
+                offsetY = h.finite("offsetY", 0f),
             ),
             picture = json.optJSONObject("picture")?.let { PictureSettings.fromJson(it) } ?: defaults.picture,
             continueAfterErrors = json.optBoolean("continueAfterErrors", false),
@@ -430,5 +430,9 @@ object SettingsJson {
     private fun JSONObject.optIntOrNull(key: String): Int? = if (has(key)) optInt(key) else null
 
     private fun JSONObject.optDoubleOrNull(key: String): Double? =
-        if (has(key)) optDouble(key).takeUnless { it.isNaN() } else null
+        if (has(key)) optDouble(key).takeIf { it.isFinite() } else null
+
+    /** "NaN" and "Infinity" in an edited file would break the screens that show the value. */
+    private fun JSONObject.finite(key: String, default: Float): Float =
+        optDouble(key, default.toDouble()).toFloat().takeIf { it.isFinite() } ?: default
 }

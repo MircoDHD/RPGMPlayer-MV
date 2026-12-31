@@ -4,7 +4,7 @@
 /*
  * RPGM Player: frame timing for the performance HUD and the periodic log stats.
  * Runs after rpg_*.js, before plugins (and before debug.js, which reads it).
- * Patch version: 2
+ * Patch version: 3
  *
  * Consumers open a measurement window; every rendered frame, animation frame and logic
  * step is counted into all open windows. With no window open the hooks only check an
@@ -136,8 +136,8 @@
             if (index >= 0) windows.splice(index, 1);
         },
 
-        /** Statistics since the window opened or was last read; resets the window. */
-        read: function (w) {
+        /** Statistics since the window opened or was last read; resets the window. [withoutGaps] leaves out the list of frame gaps. */
+        read: function (w, withoutGaps) {
             var now = performance.now();
             var seconds = Math.max(0.001, (now - w.start) / 1000);
             var stats = {
@@ -151,7 +151,7 @@
                 low1Fps: onePercentLow(w.gaps),
                 workMs: w.workCount ? round(w.workSum / w.workCount, 2) : null,
                 maxWorkMs: round(w.workMax, 1),
-                gaps: w.gaps ? w.gaps.map(function (g) { return round(g, 1); }) : undefined
+                gaps: w.gaps && !withoutGaps ? w.gaps.map(function (g) { return round(g, 1); }) : undefined
             };
             var fresh = newWindow(!!w.gaps);
             for (var key in fresh) w[key] = fresh[key];

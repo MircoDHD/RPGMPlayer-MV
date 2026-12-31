@@ -6,16 +6,12 @@ package io.github.mircodhd.mvplayer.hud
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -49,8 +47,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mircodhd.mvplayer.R
@@ -99,6 +101,11 @@ fun HudOverlay(
             (constraints.maxHeight - panelSize.height).coerceAtLeast(0).toFloat(),
         )
         val position = keepOnScreen(saved + drag, settings.corner, free)
+        // The drag handler outlives recompositions (it restarts only for a new corner), so it
+        // must read the current offset, size and callback rather than the first ones.
+        val currentSaved by rememberUpdatedState(saved)
+        val currentFree by rememberUpdatedState(free)
+        val currentOnMove by rememberUpdatedState(onMove)
         HudPanel(
             snapshot, settings,
             Modifier
@@ -114,9 +121,9 @@ fun HudOverlay(
                         Modifier.pointerInput(settings.corner) {
                             detectDragGestures(
                                 onDragEnd = {
-                                    val end = keepOnScreen(saved + drag, settings.corner, free)
+                                    val end = keepOnScreen(currentSaved + drag, settings.corner, currentFree)
                                     drag = Offset.Zero
-                                    with(density) { onMove(end.x.toDp().value, end.y.toDp().value) }
+                                    with(density) { currentOnMove?.invoke(end.x.toDp().value, end.y.toDp().value) }
                                 },
                                 onDragCancel = { drag = Offset.Zero },
                             ) { change, amount ->
@@ -178,24 +185,13 @@ fun HudPanel(
         val graphHeight = (26 * scale).dp
         val graphModifier = Modifier.padding(vertical = 2.dp).size((150 * scale).dp, graphHeight)
         if (settings.detailed) {
-            // Two columns, so values line up whatever the longest label is in this language.
-            // The graph module's row is as tall as the graph; its label sits at the top.
-            val graphRow = graphHeight + 4.dp
-            val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
-            Row(horizontalArrangement = Arrangement.spacedBy((8 * scale).dp)) {
-                Column {
-                    for (module in modules) {
-                        Text(module.label(res, settings.shortLabels), style = style.copy(color = HudDim))
-                        if (module.graph) Spacer(Modifier.height((graphRow - lineHeight).coerceAtLeast(0.dp)))
-                    }
-                }
-                Column {
-                    for (module in modules) {
-                        if (module.graph) {
-                            FrameGraph(snapshot.frameHistory, snapshot.js?.frameIntervalMs ?: 0.0, graphModifier)
-                        } else {
-                            Text(module.value(snapshot, res) ?: "…", style = style.copy(color = module.level(snapshot).color()))
-                        }
+            LabelledRows((8 * scale).dp) {
+                for (module in modules) {
+                    Text(module.label(res, settings.shortLabels), style = style.copy(color = HudDim))
+                    if (module.graph) {
+                        FrameGraph(snapshot.frameHistory, snapshot.js?.frameIntervalMs ?: 0.0, graphModifier)
+                    } else {
+                        Text(module.value(snapshot, res) ?: "…", style = style.copy(color = module.level(snapshot).color()))
                     }
                 }
             }
@@ -216,6 +212,31 @@ fun HudPanel(
             val showGraph = modules.any { it.graph }
             if (parts.isNotEmpty() || !showGraph) Text(if (parts.isEmpty()) AnnotatedString("…") else line, style = style)
             if (showGraph) FrameGraph(snapshot.frameHistory, snapshot.js?.frameIntervalMs ?: 0.0, graphModifier)
+        }
+    }
+}
+
+/**
+ * Label and value by turns in [content], laid out in two columns: values line up whatever
+ * the longest label is in this language, and a row is as tall as its taller half, so a
+ * value that wraps in a narrow HUD keeps the labels below it beside their own values.
+ */
+@Composable
+private fun LabelledRows(gap: Dp, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val labels = measurables.filterIndexed { i, _ -> i % 2 == 0 }.map { it.measure(Constraints(maxWidth = constraints.maxWidth)) }
+        val valueStart = (labels.maxOfOrNull { it.width } ?: 0) + gap.roundToPx()
+        val valueWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - valueStart).coerceAtLeast(0) else Constraints.Infinity
+        val values = measurables.filterIndexed { i, _ -> i % 2 == 1 }.map { it.measure(Constraints(maxWidth = valueWidth)) }
+        val heights = labels.zip(values) { label, value -> maxOf(label.height, value.height) }
+        val width = constraints.constrainWidth(valueStart + (values.maxOfOrNull { it.width } ?: 0))
+        layout(width, constraints.constrainHeight(heights.sum())) {
+            var y = 0
+            labels.forEachIndexed { i, label ->
+                label.placeRelative(0, y)
+                values[i].placeRelative(valueStart, y)
+                y += heights[i]
+            }
         }
     }
 }

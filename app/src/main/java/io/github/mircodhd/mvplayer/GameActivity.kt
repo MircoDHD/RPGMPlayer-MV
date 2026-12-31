@@ -65,6 +65,7 @@ import io.github.mircodhd.mvplayer.library.GameLibrary
 import io.github.mircodhd.mvplayer.overlay.GamepadLayout
 import io.github.mircodhd.mvplayer.overlay.LayoutNames
 import io.github.mircodhd.mvplayer.overlay.LayoutRepository
+import io.github.mircodhd.mvplayer.overlay.LayoutSaver
 import io.github.mircodhd.mvplayer.patch.PatchProfiles
 import io.github.mircodhd.mvplayer.hud.DeviceSampler
 import io.github.mircodhd.mvplayer.hud.HudDataHub
@@ -106,9 +107,15 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
         const val EXTRA_LOAD_APP_SAVE = "load_app_save"
         private const val TAG = "Game"
         private const val LIFECYCLE = "Lifecycle"
+        private const val STATE_APP_SAVE_USED = "app_save_used"
+        /** Longest wait for the page's last app save when the player quits. */
+        private const val LEAVE_TIMEOUT_MS = 2000L
+        /** Country and carrier code in Configuration.toString(), which no log needs. */
+        private val CARRIER = Regex("""\S*mcc\S*mnc ?""")
     }
 
     private lateinit var container: FrameLayout
+    private lateinit var overlayView: ComposeView
     private lateinit var loading: TextView
     private var webView: WebView? = null
     private val consoleLines = ConsoleLines()
@@ -129,6 +136,11 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
     private var appliedContinueAfterErrors = false
     private var appliedFont: FontSettings? = null
     private var appliedAppSaves = false
+    /** The app save from [EXTRA_LOAD_APP_SAVE] was loaded; it must not be loaded a second time. */
+    private var appSaveUsed = false
+    /** Scanned while the activity was in the background; starts when the player returns. */
+    private var pendingGame: GameInfo? = null
+    private var leaving = false
     private val appSaves by lazy { gameId?.let { ResumePoints(filesDir, it) } }
     private val deviceSamplerDelegate = lazy { DeviceSampler(this, displayHz = { display?.refreshRate }) }
     private val deviceSampler by deviceSamplerDelegate
@@ -208,6 +220,9 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
         val entry = intent.getStringExtra(EXTRA_GAME_ID)?.let(GameLibrary.get(this)::find)
         gameId = entry?.id
         overlayState = GameOverlayState(entry?.title.orEmpty())
+        // After the process ended in the background, Android passes the original intent again.
+        appSaveUsed = savedInstanceState?.getBoolean(STATE_APP_SAVE_USED) == true
+        if (appSaveUsed) intent.removeExtra(EXTRA_LOAD_APP_SAVE)
 
         container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         loading = TextView(this).apply {
@@ -215,7 +230,7 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
             setTextColor(Color.GRAY)
         }
         container.addView(loading, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-        val overlayView = ComposeView(this).apply {
+        overlayView = ComposeView(this).apply {
             setContent { MvPlayerTheme(appFont = overlayState.global.appFont) { GameOverlay(overlayState, this@GameActivity) } }
         }
         container.addView(overlayView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -250,8 +265,12 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
                 // The library scans without mods; with mods the game is indexed here.
                 if (enabledMods.isEmpty()) {
                     GameInfoCache.get(entry.uri)?.let { (info, age) ->
-                        DebugLog.i(TAG, "Using the library's scan of the game (${age / 1000} s old)")
-                        return@runCatching info
+                        if (GameInspector.isCurrent(info)) {
+                            DebugLog.i(TAG, "Using the library's scan of the game (${age / 1000} s old)")
+                            return@runCatching info
+                        }
+                        DebugLog.i(TAG, "The game folder changed since the library's scan; scanning again")
+                        GameInfoCache.remove(entry.uri)
                     }
                 }
                 val dir = DocumentNode.root(this, entry.treeUri) ?: error("No access to ${entry.location}")
@@ -262,7 +281,11 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                result.fold(::startGame) { showFatalError(it) }
+                result.fold(
+                    // A game started in the background would play its music there.
+                    onSuccess = { if (resumedAt > 0) startGame(it) else pendingGame = it },
+                    onFailure = ::showFatalError,
+                )
             }
         }
     }
@@ -281,7 +304,8 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
         val effective = settingsStore.effective(gameId)
         router.mapping = effective.mapping
         overlayState.overlay = effective.overlay
-        val layout = layoutRepository.find(effective.overlay.layoutId)
+        val layout = overlayState.layouts.firstOrNull { it.id == effective.overlay.layoutId }
+            ?: layoutRepository.find(effective.overlay.layoutId)
         overlayState.layout = if (effective.overlay.mirror) layout.mirrored() else layout
         if (effective.frameRateCap != appliedFrameRateCap) {
             appliedFrameRateCap = effective.frameRateCap
@@ -360,11 +384,31 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
     override fun onRestartGame() {
         DebugLog.i(TAG, "Restarting the game to switch the renderer")
         overlayState.restartPrompt = false
-        recreate()
+        leave(::recreate)
+    }
+
+    /**
+     * Lets the page store its last app save, then runs [then] (finish or recreate). Without
+     * waiting, destroying the WebView can overtake the script that writes the save.
+     */
+    private fun leave(then: () -> Unit) {
+        if (leaving) return
+        leaving = true
+        val view = webView ?: return then()
+        var done = false
+        val once = {
+            if (!done && !isDestroyed) {
+                done = true
+                then()
+            }
+        }
+        view.evaluateJavascript("window.MvPlayer&&MvPlayer.onPause&&MvPlayer.onPause()") { once() }
+        container.postDelayed({ once() }, LEAVE_TIMEOUT_MS)
     }
 
     override fun onGameSettingsChange(settings: GameSettings) {
         val id = gameId ?: return
+        if (settings == overlayState.game) return
         settingsStore.setGame(id, settings)
         overlayState.game = settings
         applySettings()
@@ -390,7 +434,10 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
         appliedAppSaves = effective.appSaves
         // Load the chosen app save only once; a restart for a renderer change shows the title.
         val loadOnStart = intent.getStringExtra(EXTRA_LOAD_APP_SAVE)?.also { intent.removeExtra(EXTRA_LOAD_APP_SAVE) }
-        if (loadOnStart != null) DebugLog.i(TAG, "Loading app save $loadOnStart instead of the title")
+        if (loadOnStart != null) {
+            appSaveUsed = true
+            DebugLog.i(TAG, "Loading app save $loadOnStart instead of the title")
+        }
         appliedHudInterval = if (effective.hud.enabled) effective.hud.intervalMs else 0
         val config = JSONObject()
             .put("title", info.title)
@@ -457,6 +504,8 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
                     DebugLog.i(TAG, "Page finished: $url, ${SystemClock.elapsedRealtime() - createdAt} ms after onCreate")
                     container.removeView(loading)
                     overlayState.gameReady = true
+                    // A menu opened while the game was loading found no page to pause.
+                    if (overlayState.isModal) view.evaluateJavascript("window.MvPlayer&&MvPlayer.pause&&MvPlayer.pause('menu')", null)
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -501,7 +550,7 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
         webView = view
         // pauseTimers() is process-wide and may still be in effect from a previous game in
         // this process; onResume ran before this view existed, so resume here.
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.resumeTimers()
+        if (resumedAt > 0) view.resumeTimers()
         logMediaVolume()
         view.loadUrl(GameRequestHandler.START_URL)
         DebugLog.settings.statsIntervalSeconds.takeIf { it > 0 }?.let { container.postDelayed(deviceLog, it * 1000L) }
@@ -543,7 +592,7 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
         if (!overlayState.isModal && gamepad.handleKeyEvent(event)) return true
         if (event.repeatCount == 0 && DebugLog.verbose) {
             DebugLog.v("Input", "Key ${KeyEvent.keyCodeToString(event.keyCode)} " +
-                "${if (event.action == KeyEvent.ACTION_DOWN) "down" else "up"} from '${event.device?.name}' " +
+                "${if (event.action == KeyEvent.ACTION_DOWN) "down" else "up"} from ${inputName(event.device)} " +
                 "sources=0x${event.source.toString(16)} (passed on)")
         }
         if (event.action == KeyEvent.ACTION_UP &&
@@ -573,6 +622,13 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
                 }
             }
         }
+        lifecycleScope.launch {
+            // Menus have a window of their own; the picture panel and the layout editor share
+            // the game's, where the WebView would keep the focus and swallow the d-pad.
+            snapshotFlow { overlayState.pictureOpen || overlayState.editor != null }.drop(1).collect { open ->
+                if (open) overlayView.requestFocus()
+            }
+        }
     }
 
     // --- Overlay callbacks ----------------------------------------------------------------
@@ -595,9 +651,11 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
     }
 
     override fun onAppSaveCreated() {
+        // Read here, on the bridge's thread: the game keeps running while the save is made.
+        val points = appSaves?.list().orEmpty()
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
-            overlayState.appSaves = appSaves?.list().orEmpty()
+            overlayState.appSaves = points
             Toast.makeText(this, R.string.app_saves_created, Toast.LENGTH_SHORT).show()
         }
     }
@@ -640,12 +698,12 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
     }
 
     override fun exitGame() {
-        runOnUiThread { finish() }
+        runOnUiThread { leave(::finish) }
     }
 
     override fun onQuit() {
         DebugLog.i(TAG, "Quit confirmed")
-        finish()
+        leave(::finish)
     }
 
     override fun onCustomizeLayout(layout: GamepadLayout) {
@@ -670,27 +728,36 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
 
     override fun onEditorSave(layout: GamepadLayout, forGame: Boolean, asCopy: Boolean) {
         val base = layoutRepository.all().firstOrNull { it.id == layout.id } ?: layout
-        val saved = layoutRepository.saveCustom(layout, LayoutNames.customName(this, base), asCopy)
         val id = gameId
+        val global = settingsStore.global()
+        val ownCopy = asCopy || forGame && id != null &&
+            LayoutSaver.sharedWithOthers(layout, global, settingsStore.others(id, GameLibrary.get(this).all().map { it.id }))
+        val saved = layoutRepository.saveCustom(layout, LayoutNames.customName(this, base), ownCopy)
         if (forGame && id != null) {
-            // Saved as shown, so it must not be mirrored again; null when that is the default.
-            val mirror = if (settingsStore.global().overlay.mirror) false else null
-            onGameSettingsChange(settingsStore.game(id).copy(overlayLayoutId = saved.id, overlayMirror = mirror))
+            settingsStore.setGame(id, LayoutSaver.forGame(settingsStore.game(id), global, saved.id))
         } else {
-            val global = settingsStore.global()
-            settingsStore.setGlobal(global.copy(overlay = global.overlay.copy(layoutId = saved.id, mirror = false)))
+            settingsStore.setGlobal(LayoutSaver.forAll(global, saved.id))
+            if (id != null) settingsStore.setGame(id, LayoutSaver.followAll(settingsStore.game(id)))
         }
         loadSettings()
     }
 
     private fun captureWindow(onResult: (Bitmap?) -> Unit) {
+        // Two frames have passed since the request; the game may have been closed meanwhile.
+        if (isFinishing || isDestroyed) return onResult(null)
         val decor = window.decorView
         if (decor.width <= 0 || decor.height <= 0) return onResult(null)
         val bitmap = createBitmap(decor.width, decor.height)
-        PixelCopy.request(window, bitmap, { result ->
-            if (result != PixelCopy.SUCCESS) DebugLog.w(TAG, "Screenshot for the layout editor failed ($result)")
-            onResult(if (result == PixelCopy.SUCCESS) bitmap else null)
-        }, Handler(Looper.getMainLooper()))
+        try {
+            PixelCopy.request(window, bitmap, { result ->
+                if (result != PixelCopy.SUCCESS) DebugLog.w(TAG, "Screenshot for the layout editor failed ($result)")
+                onResult(if (result == PixelCopy.SUCCESS) bitmap else null)
+            }, Handler(Looper.getMainLooper()))
+        } catch (e: IllegalArgumentException) {
+            // The window has no surface when the app was left during those two frames.
+            DebugLog.w(TAG, "No screenshot for the layout editor", e)
+            onResult(null)
+        }
     }
 
     // --- Lifecycle --------------------------------------------------------------------------
@@ -723,6 +790,15 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
             evaluateJavascript("window.MvPlayer&&MvPlayer.onResume()", null)
         }
         if (webView != null) logMediaVolume()
+        pendingGame?.let {
+            pendingGame = null
+            startGame(it)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_APP_SAVE_USED, appSaveUsed)
     }
 
     override fun onStart() {
@@ -737,7 +813,7 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        DebugLog.i(LIFECYCLE, "onConfigurationChanged: $newConfig")
+        DebugLog.i(LIFECYCLE, "onConfigurationChanged: ${newConfig.toString().replace(CARRIER, "")}")
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -812,10 +888,14 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
 
     private fun describeDevice(deviceId: Int): String {
         val device = InputDevice.getDevice(deviceId) ?: return "$deviceId (gone)"
-        return "$deviceId '${device.name}' vendor=0x${device.vendorId.toString(16)} " +
+        return "$deviceId ${inputName(device)} vendor=0x${device.vendorId.toString(16)} " +
             "product=0x${device.productId.toString(16)} sources=0x${device.sources.toString(16)} " +
             "external=${device.isExternal}"
     }
+
+    /** Bluetooth headphones are input devices too (media keys), with the name their owner gave them. */
+    private fun inputName(device: InputDevice?): String =
+        if (device == null || !device.isExternal || GamepadInput.isController(device)) "'${device?.name}'" else "(name not logged)"
 
     private fun describeAudioDevice(device: AudioDeviceInfo): String {
         val type = when (device.type) {
@@ -834,7 +914,13 @@ class GameActivity : ComponentActivity(), GameOverlayActions, PlayerBridge.Host 
             AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "remote submix"
             else -> "type ${device.type}"
         }
-        return "$type '${device.productName}' (id ${device.id})"
+        // Owners often give Bluetooth devices a personal name, and logs are shared in bug reports.
+        val name = when (device.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID -> "(name not logged)"
+            else -> "'${device.productName}'"
+        }
+        return "$type $name (id ${device.id})"
     }
 
     private fun thermalName(status: Int) = when (status) {

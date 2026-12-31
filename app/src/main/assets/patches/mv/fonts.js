@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: font override. Runs after rpg_*.js, before plugins.
- * Patch version: 1
+ * Patch version: 2
  *
  * config.font = { url, scale } or null (game font at its own size). MV draws all text with
  * Bitmap.fontFace, 'GameFont' by default (the game's fonts/gamefont.css). Where a font
@@ -21,6 +21,7 @@
     var scale = 1;
     var loading = false;
     var version = 0;
+    var loaded = null;     // { url, face } of the font in use
 
     /** Redraws the open windows after a change while the game runs. */
     function refreshWindows() {
@@ -37,12 +38,19 @@
         });
     }
 
+    /** Lets the browser free the font that is no longer used; drawn text is already pixels. */
+    function dropLoaded() {
+        if (loaded) document.fonts.delete(loaded.face);
+        loaded = null;
+    }
+
     function configure(font) {
         var v = ++version;
         if (!font || !font.url) {
             family = null;
             scale = font && font.scale ? font.scale : 1;
             loading = false;
+            dropLoaded();
             refreshWindows();
             return;
         }
@@ -50,11 +58,20 @@
             MvPlayer.log('w', 'Fonts', 'FontFace API missing; keeping the game font');
             return;
         }
+        if (loaded && loaded.url === font.url) {
+            // Only the size changed.
+            scale = font.scale || 1;
+            loading = false;
+            refreshWindows();
+            return;
+        }
         loading = true;
         var name = FAMILY + v;
         new FontFace(name, 'url("' + font.url + '")').load().then(function (face) {
             if (v !== version) return;
+            dropLoaded();
             document.fonts.add(face);
+            loaded = { url: font.url, face: face };
             family = name;
             scale = font.scale || 1;
             loading = false;
@@ -64,6 +81,7 @@
             if (v !== version) return;
             loading = false;
             family = null;
+            dropLoaded();
             MvPlayer.log('e', 'Fonts', 'Could not load font ' + font.url + ', keeping the game font: ' + e);
         });
     }

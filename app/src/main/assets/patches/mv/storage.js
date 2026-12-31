@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: save files through the host bridge. Runs after rpg_*.js, before plugins.
- * Patch version: 1
+ * Patch version: 2
  *
  * MV only writes real files under NW.js (via require('fs')). Here StorageManager runs in
  * "local file" mode and the host stores the files in www/save/, byte-identical to the
@@ -24,10 +24,21 @@
         return data === undefined ? null : data;
     }
 
+    // DataManager.saveGame answers a failed write by deleting the save and restoring the .bak
+    // file, because on PC the write may have damaged the save. The host replaces a file only
+    // once the new one is complete, so what is there is intact, and on a full disk there is no
+    // .bak: deleting would lose the player's save. MV does this right after the failure, so
+    // the mark only lives until the current task ends.
+    var writeFailed = false;
+
     function write(name, data) {
-        if (!host.saveWrite(name, data)) {
-            throw new Error('Failed to write save file ' + name);
+        if (host.saveWrite(name, data)) {
+            writeFailed = false;
+            return;
         }
+        writeFailed = true;
+        setTimeout(function () { writeFailed = false; }, 0);
+        throw new Error('Failed to write save file ' + name);
     }
 
     StorageManager.isLocalMode = function () {
@@ -59,6 +70,10 @@
     };
 
     StorageManager.removeLocalFile = function (savefileId) {
+        if (writeFailed) {
+            MvPlayer.log('w', 'Save', 'Keeping ' + fileName(savefileId) + ' after the failed write');
+            return;
+        }
         host.saveRemove(fileName(savefileId));
     };
 
@@ -77,6 +92,8 @@
     };
 
     StorageManager.restoreBackup = function (savefileId) {
+        // An older .bak must not replace a save that is still there.
+        if (writeFailed && this.exists(savefileId)) return;
         if (this.backupExists(savefileId)) {
             var name = fileName(savefileId);
             write(name, read(name + '.bak'));

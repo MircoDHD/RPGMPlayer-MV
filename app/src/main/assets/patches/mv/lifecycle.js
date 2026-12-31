@@ -3,7 +3,7 @@
 
 /*
  * RPGM Player: pause and resume with the Android activity. Runs after rpg_*.js, before plugins.
- * Patch version: 5
+ * Patch version: 6
  *
  * The host calls MvPlayer.onPause()/onResume() for the activity and
  * MvPlayer.pause('menu')/resume('menu') while a menu covers the game. The game runs only
@@ -97,6 +97,7 @@
 
     function pauseGame() {
         paused = true;
+        if (MvPlayer.clearPad) MvPlayer.clearPad();
         var context = audioContext();
         if (context && context.state === 'running') {
             context.suspend();

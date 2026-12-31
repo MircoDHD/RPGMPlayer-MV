@@ -410,6 +410,7 @@
     <string name="font_sample">Held 123 ÄÖÜ äöü ß</string>
     <string name="font_add">Eigene Schrift hinzufügen…</string>
     <string name="font_add_failed">Diese Datei ist keine TrueType-, OpenType- oder WOFF-Schrift.</string>
+    <string name="font_web_only">WOFF-Schriften gehen nur in Spielen. Sie wurde dafür hinzugefügt, die App selbst braucht aber eine TrueType- oder OpenType-Schrift.</string>
     <string name="font_delete">Schrift entfernen</string>
     <string name="font_size">Textgröße</string>
     <string name="font_size_summary">Kleiner für breite Schriften, wenn Text nicht mehr passt.</string>
@@ -462,7 +463,10 @@
     <string name="patch_guide_2_text">Patches liegen in einem Ordner namens mvplayer-patches neben der index.html des Spiels; bei Spielen für Windows also im Ordner www. Der Ordner bleibt beim Kopieren beim Spiel.</string>
     <string name="patch_guide_2_per_game">Öffne diese Anleitung aus den Einstellungen eines Spiels, um den Ordner dort mit einem Tipp anzulegen.</string>
     <string name="patch_guide_folder_missing">Dieses Spiel hat noch keinen Patch-Ordner.</string>
-    <string name="patch_guide_folder_found">Der Ordner ist vorhanden und enthält %1$d Dateien.</string>
+    <plurals name="patch_guide_folder_found">
+        <item quantity="one">Der Ordner ist vorhanden und enthält %1$d Datei.</item>
+        <item quantity="other">Der Ordner ist vorhanden und enthält %1$d Dateien.</item>
+    </plurals>
     <string name="patch_guide_create">Ordner anlegen</string>
     <string name="patch_guide_created">Ordner angelegt, mit einer kurzen Erklärung (README) darin.</string>
     <string name="patch_guide_failed">Das hat nicht geklappt. Ist der Spielordner noch für die App freigegeben?</string>
@@ -475,7 +479,7 @@
     <string name="patch_guide_4_text">Eine Datei namens patches.json legt fest, welche Skripte wann laufen. Dann laufen nur die aufgeführten:</string>
     <string name="patch_guide_4_positions">Positionen: beforeEngine (vor allem anderen), beforePlugins (vor dem ersten Plugin), afterPlugins (nach dem letzten Plugin, Standard).</string>
     <string name="patch_guide_5_title">Prüfen</string>
-    <string name="patch_guide_5_text">Starte das Spiel. Die Infokarte des Spiels listet unter "Eigene Patches" die gefundenen Patches. Hat ein Patch einen Fehler, zeigt das Spiel den Fehlerdialog; das Diagnose-Log nennt das Skript. Zum Abschalten benenne einen Patch um, z. B. in .js.off.</string>
+    <string name="patch_guide_5_text">Starte das Spiel. Die Infokarte des Spiels listet unter „Eigene Patches“ die gefundenen Patches. Hat ein Patch einen Fehler, zeigt das Spiel den Fehlerdialog; das Diagnose-Log nennt das Skript. Zum Abschalten benenne einen Patch um, z. B. in .js.off.</string>
     <string name="patch_guide_previous">Zurück</string>
     <string name="patch_guide_next">Weiter</string>
     <!-- Spielstand-Manager -->
@@ -487,8 +491,14 @@
     <string name="game_saves_slot">Slot %1$d</string>
     <string name="app_saves_export">Exportieren (Zip)</string>
     <string name="app_saves_import">Importieren (Zip)</string>
-    <string name="app_saves_exported">%1$d Auto-Stände exportiert.</string>
-    <string name="app_saves_imported">%1$d Auto-Stände importiert.</string>
+    <plurals name="app_saves_exported">
+        <item quantity="one">%1$d Auto-Stand exportiert.</item>
+        <item quantity="other">%1$d Auto-Stände exportiert.</item>
+    </plurals>
+    <plurals name="app_saves_imported">
+        <item quantity="one">%1$d Auto-Stand importiert.</item>
+        <item quantity="other">%1$d Auto-Stände importiert.</item>
+    </plurals>
     <string name="app_saves_transfer_failed">Das hat nicht geklappt. Ist es ein Zip mit Auto-Ständen?</string>
     <string name="app_saves_wrong_game">Diese Auto-Stände gehören zu einem anderen Spiel.</string>
     <!-- Mods -->
@@ -505,12 +515,21 @@
     <string name="mods_info_text">Entpacke die Mod zuerst (am PC oder mit einer Dateimanager-App). Lege dann den entpackten Mod-Ordner, also den, der den www-Ordner der Mod enthält, neben den www-Ordner des Spiels oder in einen Ordner namens mvplayer-mods:</string>
     <string name="mods_info_tree">"Fear &amp; Hunger/\n├─ www/              ← das Spiel\n├─ BugFix Mod/       ← entpackte Mod\n│  └─ www/ …\n└─ mvplayer-mods/    ← oder hier hinein\n   └─ FnH-QoL-Patch/\n      └─ www/ …"</string>
     <string name="mods_info_warning">Kopiere den www-Ordner der Mod nicht über den des Spiels. Schalte die Mod danach hier ein.</string>
-    <string name="mods_replaces">Ersetzt %1$d Spieldateien</string>
-    <string name="mods_scripts">%1$d Skripte (mod.json)</string>
+    <plurals name="mods_replaces">
+        <item quantity="one">Ersetzt %1$d Spieldatei</item>
+        <item quantity="other">Ersetzt %1$d Spieldateien</item>
+    </plurals>
+    <plurals name="mods_scripts">
+        <item quantity="one">%1$d Skript (mod.json)</item>
+        <item quantity="other">%1$d Skripte (mod.json)</item>
+    </plurals>
     <string name="mods_conflicts_title">Konflikte</string>
     <string name="mods_conflicts_checking">Prüfe, welche Dateien die Mods ersetzen…</string>
     <string name="mods_conflicts_none">Keine Datei wird von mehr als einer aktiven Mod ersetzt.</string>
-    <string name="mods_conflicts_intro">%1$d Dateien werden von mehreren aktiven Mods ersetzt. Es gilt die Datei der oberen Mod (fett); die anderen werden für diese Datei ignoriert. Kerndateien entscheiden, ob die Mods überhaupt zusammenpassen.</string>
+    <plurals name="mods_conflicts_intro">
+        <item quantity="one">%1$d Datei wird von mehreren aktiven Mods ersetzt. Es gilt die Datei der oberen Mod (fett); die anderen werden für diese Datei ignoriert. Kerndateien entscheiden, ob die Mods überhaupt zusammenpassen.</item>
+        <item quantity="other">%1$d Dateien werden von mehreren aktiven Mods ersetzt. Es gilt die Datei der oberen Mod (fett); die anderen werden für diese Datei ignoriert. Kerndateien entscheiden, ob die Mods überhaupt zusammenpassen.</item>
+    </plurals>
     <string name="mods_root_folder">(Hauptordner)</string>
     <string name="mods_show_all">Alle %1$d anzeigen</string>
     <string name="mods_show_less">Weniger anzeigen</string>

@@ -36,26 +36,38 @@ class InputCapture {
         isActive = false
     }
 
-    /** Swallows every key while capturing so nothing else reacts to the press. */
+    /**
+     * Swallows every key while capturing so nothing else reacts to the press; only the
+     * volume keys keep working. Between captures the events are only watched, so the release
+     * of a captured button is seen and the same button can be captured again.
+     */
     fun dispatchKey(event: KeyEvent): Boolean {
-        if (!isActive) return false
-        input.handleKeyEvent(event)
-        return true
+        val capturing = isActive // the press that is captured ends the capture; it is swallowed too
+        // Auto-repeat of a button that is still held is no new press.
+        if (event.repeatCount == 0) input.handleKeyEvent(event)
+        return capturing && event.keyCode !in VOLUME_KEYS
     }
 
     fun dispatchMotion(event: MotionEvent): Boolean {
-        if (!isActive) return false
+        val capturing = isActive
         input.handleMotionEvent(event)
-        return true
+        return capturing
     }
 
     private fun onControls(controls: Set<String>) {
+        if (!isActive) return
         baseline = baseline intersect controls
         val pressed = (controls - baseline).firstOrNull() ?: return
         baseline = controls
         val target = callback ?: return
         cancel()
+        // A dialog may open now and receive the release instead of this window.
+        input.reset()
         target(pressed)
+    }
+
+    private companion object {
+        val VOLUME_KEYS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
     }
 }
 
